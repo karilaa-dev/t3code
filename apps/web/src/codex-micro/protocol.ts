@@ -16,6 +16,7 @@ export const CODEX_MICRO_FRAGMENT_BYTES = 61;
 export const CODEX_MICRO_MESSAGE_TYPE = 2;
 export const CODEX_MICRO_INTER_REPORT_DELAY_MS = 4;
 export const CODEX_MICRO_MAX_RECEIVE_BYTES = 16_384;
+export const CODEX_MICRO_JOYSTICK_DEADZONE = 0.12;
 
 export const CODEX_MICRO_FILTER = Object.freeze({
   vendorId: CODEX_MICRO_VENDOR_ID,
@@ -324,7 +325,7 @@ function parseJoystickEvent(params: unknown): CodexMicroControlEvent | undefined
   return {
     control: "joystick",
     direction,
-    action: params.d > 0 ? "press" : "release",
+    action: params.d > CODEX_MICRO_JOYSTICK_DEADZONE ? "press" : "release",
     angle: params.a,
     distance: params.d,
   };

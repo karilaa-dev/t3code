@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   CODEX_MICRO_FRAGMENT_BYTES,
+  CODEX_MICRO_JOYSTICK_DEADZONE,
   CODEX_MICRO_LED_PRESETS,
   CODEX_MICRO_REPORT_BODY_BYTES,
   CODEX_MICRO_REPORT_ID,
@@ -169,6 +170,27 @@ describe("Codex Micro messages", () => {
       },
     );
     expect(parseDeviceMessage({ method: "v.oai.rad", params: { a: 0.12, d: 0.5 } })).toMatchObject({
+      kind: "control",
+      event: { control: "joystick", direction: "right", action: "press" },
+    });
+  });
+
+  it("releases the joystick within its deadzone", () => {
+    expect(
+      parseDeviceMessage({
+        method: "v.oai.rad",
+        params: { a: 0.12, d: CODEX_MICRO_JOYSTICK_DEADZONE },
+      }),
+    ).toMatchObject({
+      kind: "control",
+      event: { control: "joystick", direction: "right", action: "release" },
+    });
+    expect(
+      parseDeviceMessage({
+        method: "v.oai.rad",
+        params: { a: 0.12, d: CODEX_MICRO_JOYSTICK_DEADZONE + 0.01 },
+      }),
+    ).toMatchObject({
       kind: "control",
       event: { control: "joystick", direction: "right", action: "press" },
     });

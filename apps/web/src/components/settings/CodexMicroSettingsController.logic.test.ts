@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import { CodexMicroError } from "../../codex-micro";
+import { CODEX_MICRO_DIRECTION_CONTROLS } from "./CodexMicroSettingsModel";
 import {
   AutoDimOperationGate,
   DIAL_DIRECTION_CONTROLS,
@@ -78,6 +79,25 @@ describe("Codex Micro settings controller logic", () => {
         DIAL_DIRECTION_CONTROLS,
       ),
     ).toEqual(new Set(["agent-1", "dial-counterclockwise"]));
+  });
+
+  it("keeps joystick directions mutually exclusive and clears stale releases", () => {
+    expect(
+      nextPressedControls(
+        new Set(["agent-1", "joystick-up"]),
+        "joystick-right",
+        true,
+        CODEX_MICRO_DIRECTION_CONTROLS,
+      ),
+    ).toEqual(new Set(["agent-1", "joystick-right"]));
+    expect(
+      nextPressedControls(
+        new Set(["agent-1", "joystick-right"]),
+        "joystick-down",
+        false,
+        CODEX_MICRO_DIRECTION_CONTROLS,
+      ),
+    ).toEqual(new Set(["agent-1"]));
   });
 
   it("only flags compatible open and protected-report failures as monitoring attention", () => {

@@ -51,6 +51,7 @@ export type CodexMicroDiagnosticKind = "info" | "input" | "output" | "warning" |
 export type CodexMicroInputMonitoringState = "not-verified" | "ready" | "needs-attention";
 export type CodexMicroAutoDimMinutes = 0 | 1 | 3 | 5 | 10;
 export type CodexMicroDialMode = "composer-navigation" | "reasoning-only";
+export type CodexMicroBottomButtonMode = "wide-voice" | "split-buttons";
 export type CodexMicroAgentSource = "priority-chats" | "recent-chats";
 export type CodexMicroDirection = "up" | "right" | "down" | "left";
 
@@ -104,7 +105,6 @@ export interface CodexMicroSettingsProps {
   readonly pressedControls?: ReadonlySet<CodexMicroControlId> | ReadonlyArray<CodexMicroControlId>;
   readonly lastAction?: string;
   readonly lastActionAt?: string | number | Date;
-  readonly selectedAgentKey?: CodexMicroAgentKeyId;
   readonly ledEffect?: CodexMicroLedEffect;
   readonly ledStates?: ReadonlyArray<CodexMicroLedState>;
   readonly ledsAutoDimmed?: boolean;
@@ -116,7 +116,6 @@ export interface CodexMicroSettingsProps {
   readonly onOpenInputMonitoringSettings?: () => void;
   readonly onBrightnessChange?: (brightness: number) => void;
   readonly onAutoDimChange?: (minutes: CodexMicroAutoDimMinutes) => void;
-  readonly onSelectAgentKey?: (keyId: CodexMicroAgentKeyId) => void;
   readonly onLedEffectChange?: (effect: CodexMicroLedEffect) => void;
   readonly onApplyPreset?: (preset: CodexMicroLedPreset, keyId: CodexMicroAgentKeyId) => void;
   readonly onApplyPresetToAll?: (preset: CodexMicroLedPreset) => void;

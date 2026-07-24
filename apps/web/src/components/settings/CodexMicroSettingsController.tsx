@@ -35,6 +35,7 @@ import {
 } from "./CodexMicroSettingsController.logic";
 import {
   CODEX_MICRO_AGENT_KEYS,
+  CODEX_MICRO_DIRECTION_CONTROLS,
   CODEX_MICRO_LED_PRESETS,
   type CodexMicroAgentKeyId,
   type CodexMicroAutoDimMinutes,
@@ -283,7 +284,6 @@ export function CodexMicroSettingsController() {
   );
   const [lastAction, setLastAction] = useState<string>();
   const [lastActionAt, setLastActionAt] = useState<number>();
-  const [selectedAgentKey, setSelectedAgentKey] = useState<CodexMicroAgentKeyId>("agent-1");
   const [ledEffect, setLedEffect] = useState<CodexMicroLedEffect>("solid");
   const [ledStates, setLedStates] = useState<ReadonlyArray<CodexMicroLedState>>(offLedStates);
   const [ledsAutoDimmed, setLedsAutoDimmed] = useState(false);
@@ -388,7 +388,12 @@ export function CodexMicroSettingsController() {
       if (transientDialDirection) {
         return nextPressedControls(current, id, true, DIAL_DIRECTION_CONTROLS);
       }
-      return nextPressedControls(current, id, event.action !== "release");
+
+      const pressed = event.action !== "release";
+      if (event.control === "joystick") {
+        return nextPressedControls(current, id, pressed, CODEX_MICRO_DIRECTION_CONTROLS);
+      }
+      return nextPressedControls(current, id, pressed);
     });
     setLastAction(describeControl(event));
     setLastActionAt(Date.now());
@@ -1055,7 +1060,6 @@ export function CodexMicroSettingsController() {
       brightness={brightness}
       autoDimMinutes={autoDimMinutes}
       pressedControls={pressedControls}
-      selectedAgentKey={selectedAgentKey}
       ledEffect={ledEffect}
       ledStates={ledStates}
       ledsAutoDimmed={ledsAutoDimmed}
@@ -1070,7 +1074,6 @@ export function CodexMicroSettingsController() {
       onOpenInputMonitoringSettings={openInputMonitoringSettings}
       onBrightnessChange={changeBrightness}
       onAutoDimChange={changeAutoDim}
-      onSelectAgentKey={setSelectedAgentKey}
       onLedEffectChange={setLedEffect}
       onApplyPreset={applyPreset}
       onApplyPresetToAll={applyPresetToAll}

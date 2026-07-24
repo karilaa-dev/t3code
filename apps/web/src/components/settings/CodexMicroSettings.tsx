@@ -38,6 +38,7 @@ import {
   type CodexMicroAgentKeyId,
   type CodexMicroAgentSource,
   type CodexMicroAutoDimMinutes,
+  type CodexMicroBottomButtonMode,
   type CodexMicroCommandKeyId,
   type CodexMicroConnectionState,
   type CodexMicroControlId,
@@ -46,6 +47,7 @@ import {
   type CodexMicroDirection,
   type CodexMicroInputMonitoringState,
   type CodexMicroLedEffect,
+  type CodexMicroLedPreset,
   type CodexMicroLedState,
   type CodexMicroProtocolState,
   type CodexMicroSettingsProps,
@@ -66,6 +68,15 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 const EMPTY_PRESSED_CONTROLS: ReadonlyArray<CodexMicroControlId> = [];
@@ -313,51 +324,99 @@ function BatteryStatus({
   );
 }
 
+type ApplyLedPreset = (preset: CodexMicroLedPreset, keyId: CodexMicroAgentKeyId) => void;
+
+interface FrostedAgentKeyProps {
+  readonly keyId: CodexMicroAgentKeyId;
+  readonly index: number;
+  readonly pressed: boolean;
+  readonly ledColor: string;
+  readonly ledBrightness: number;
+  readonly ledPresets: ReadonlyArray<CodexMicroLedPreset>;
+  readonly controlsEnabled: boolean;
+  readonly onApplyPreset?: ApplyLedPreset | undefined;
+  readonly className?: string | undefined;
+}
+
 function FrostedAgentKey({
   keyId,
   index,
   pressed,
-  selected,
   ledColor,
   ledBrightness,
-  onSelect,
+  ledPresets,
+  controlsEnabled,
+  onApplyPreset,
   className,
-}: {
-  readonly keyId: CodexMicroAgentKeyId;
-  readonly index: number;
-  readonly pressed: boolean;
-  readonly selected: boolean;
-  readonly ledColor: string;
-  readonly ledBrightness: number;
-  readonly onSelect?: ((keyId: CodexMicroAgentKeyId) => void) | undefined;
-  readonly className?: string | undefined;
-}) {
+}: FrostedAgentKeyProps) {
   const lightVisible = ledColor !== "#000000" && ledBrightness > 0;
   const lightOpacity = lightVisible ? Math.max(0.18, Math.min(1, ledBrightness / 100)) : 0.18;
+  const selectedPresetId =
+    ledPresets.find(
+      (preset) => preset.color.toLowerCase() === ledColor.toLowerCase() && preset.brightness > 0,
+    )?.id ?? (lightVisible ? "" : "off");
+
   return (
-    <button
-      type="button"
-      aria-label={`Agent Key ${index + 1}`}
-      aria-pressed={selected}
-      onClick={() => onSelect?.(keyId)}
-      className={cn(
-        "group relative flex aspect-square min-w-0 items-center justify-center rounded-[17px] border border-white/50 bg-linear-to-br from-white/90 to-white/58 shadow-[inset_0_1px_1px_rgba(255,255,255,.9),inset_0_-3px_4px_rgba(15,23,42,.22),0_3px_4px_rgba(0,0,0,.32)] outline-none transition-all dark:from-white/72 dark:to-white/46",
-        "hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring",
-        selected && "ring-2 ring-info/55",
-        pressed && "translate-y-0.5 scale-[.97] border-info shadow-inner",
-        className,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="size-3 rounded-full transition-shadow sm:size-3.5"
-        style={{
-          backgroundColor: lightVisible ? ledColor : "#1f2026",
-          boxShadow: lightVisible ? `0 0 10px ${ledColor}, 0 0 22px ${ledColor}` : "none",
-          opacity: lightOpacity,
-        }}
-      />
-    </button>
+    <Menu>
+      <MenuTrigger
+        aria-label={`Change Agent Key ${index + 1} color`}
+        className={cn(
+          "group relative flex aspect-square min-w-0 items-center justify-center rounded-[17px] border border-white/50 bg-linear-to-br from-white/90 to-white/58 shadow-[inset_0_1px_1px_rgba(255,255,255,.9),inset_0_-3px_4px_rgba(15,23,42,.22),0_3px_4px_rgba(0,0,0,.32)] outline-none transition-all dark:from-white/72 dark:to-white/46",
+          "hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring",
+          pressed && "translate-y-0.5 scale-[.97] border-info shadow-inner",
+          className,
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="size-3 rounded-full transition-shadow sm:size-3.5"
+          style={{
+            backgroundColor: lightVisible ? ledColor : "#1f2026",
+            boxShadow: lightVisible ? `0 0 10px ${ledColor}, 0 0 22px ${ledColor}` : "none",
+            opacity: lightOpacity,
+          }}
+        />
+      </MenuTrigger>
+      <MenuPopup align="center" className="w-52">
+        <MenuGroup>
+          <MenuGroupLabel>Agent Key {index + 1} color</MenuGroupLabel>
+          <MenuRadioGroup
+            value={selectedPresetId}
+            onValueChange={(value) => {
+              const preset = ledPresets.find((candidate) => candidate.id === value);
+              if (preset) onApplyPreset?.(preset, keyId);
+            }}
+          >
+            {ledPresets.map((preset) => (
+              <MenuRadioItem
+                key={preset.id}
+                value={preset.id}
+                disabled={!controlsEnabled}
+                closeOnClick
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="size-3 shrink-0 rounded-full border border-white/15"
+                    style={{ backgroundColor: preset.color }}
+                  />
+                  <span className="min-w-0">
+                    <span className="block truncate">{preset.label}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">
+                      {preset.description}
+                    </span>
+                  </span>
+                </span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuGroup>
+        {!controlsEnabled ? (
+          <p className="px-2 pt-1 pb-1.5 text-[10px] text-muted-foreground">
+            Connect Codex Micro to change colors.
+          </p>
+        ) : null}
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -395,29 +454,59 @@ function CommandKey({
   );
 }
 
-function CodexMicroBoard({
-  pressedControls,
-  selectedAgentKey,
-  ledStates,
-  brightness,
-  ledsAutoDimmed,
-  commandKeycaps,
-  onSelectAgentKey,
-  onEditCommandKey,
-  onEditAnalogStick,
-}: {
+interface CodexMicroBoardProps {
   readonly pressedControls: ReadonlySet<CodexMicroControlId>;
-  readonly selectedAgentKey: CodexMicroAgentKeyId;
   readonly ledStates: ReadonlyArray<CodexMicroLedState>;
+  readonly ledPresets: ReadonlyArray<CodexMicroLedPreset>;
   readonly brightness: number;
   readonly ledsAutoDimmed: boolean;
+  readonly ledControlsEnabled: boolean;
   readonly commandKeycaps: Readonly<Record<CodexMicroCommandKeyId, string>>;
-  readonly onSelectAgentKey?: ((keyId: CodexMicroAgentKeyId) => void) | undefined;
+  readonly bottomButtonMode: CodexMicroBottomButtonMode;
+  readonly onApplyPreset?: ApplyLedPreset | undefined;
   readonly onEditCommandKey: (keyId: CodexMicroCommandKeyId) => void;
   readonly onEditAnalogStick: () => void;
-}) {
+}
+
+function CodexMicroBoard({
+  pressedControls,
+  ledStates,
+  ledPresets,
+  brightness,
+  ledsAutoDimmed,
+  ledControlsEnabled,
+  commandKeycaps,
+  bottomButtonMode,
+  onApplyPreset,
+  onEditCommandKey,
+  onEditAnalogStick,
+}: CodexMicroBoardProps) {
   const ledByKey = new Map(ledStates.map((state) => [state.keyId, state]));
-  const agentPlacements = ["col-start-2", "col-start-3", "", "", "", ""] as const;
+  const agentPlacements = ["col-start-2", "col-start-3"] as const;
+
+  function renderAgentKey(
+    keyId: CodexMicroAgentKeyId,
+    index: number,
+    className?: string,
+  ): React.ReactNode {
+    const state = ledByKey.get(keyId);
+    const ledBrightness = ledsAutoDimmed ? 0 : ((state?.brightness ?? 0) * brightness) / 100;
+
+    return (
+      <FrostedAgentKey
+        key={keyId}
+        keyId={keyId}
+        index={index}
+        pressed={pressedControls.has(keyId)}
+        ledColor={state?.color ?? "#000000"}
+        ledBrightness={ledBrightness}
+        ledPresets={ledPresets}
+        controlsEnabled={ledControlsEnabled}
+        onApplyPreset={onApplyPreset}
+        className={className}
+      />
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-[31rem]">
@@ -454,21 +543,9 @@ function CodexMicroBoard({
             </div>
           </div>
 
-          {CODEX_MICRO_AGENT_KEYS.slice(0, 2).map((keyId, index) => (
-            <FrostedAgentKey
-              key={keyId}
-              keyId={keyId}
-              index={index}
-              pressed={pressedControls.has(keyId)}
-              selected={selectedAgentKey === keyId}
-              ledColor={ledByKey.get(keyId)?.color ?? "#000000"}
-              ledBrightness={
-                ledsAutoDimmed ? 0 : ((ledByKey.get(keyId)?.brightness ?? 0) * brightness) / 100
-              }
-              onSelect={onSelectAgentKey}
-              className={agentPlacements[index]}
-            />
-          ))}
+          {CODEX_MICRO_AGENT_KEYS.slice(0, 2).map((keyId, index) =>
+            renderAgentKey(keyId, index, agentPlacements[index]),
+          )}
 
           <button
             type="button"
@@ -491,20 +568,9 @@ function CodexMicroBoard({
             />
           </button>
 
-          {CODEX_MICRO_AGENT_KEYS.slice(2).map((keyId, offset) => (
-            <FrostedAgentKey
-              key={keyId}
-              keyId={keyId}
-              index={offset + 2}
-              pressed={pressedControls.has(keyId)}
-              selected={selectedAgentKey === keyId}
-              ledColor={ledByKey.get(keyId)?.color ?? "#000000"}
-              ledBrightness={
-                ledsAutoDimmed ? 0 : ((ledByKey.get(keyId)?.brightness ?? 0) * brightness) / 100
-              }
-              onSelect={onSelectAgentKey}
-            />
-          ))}
+          {CODEX_MICRO_AGENT_KEYS.slice(2).map((keyId, offset) =>
+            renderAgentKey(keyId, offset + 2),
+          )}
 
           {CODEX_MICRO_COMMAND_KEYS.slice(0, 4).map((keyId) => (
             <CommandKey
@@ -529,13 +595,16 @@ function CodexMicroBoard({
             keycapId={commandKeycaps["command-5"]}
             pressed={pressedControls.has("command-5")}
             onEdit={onEditCommandKey}
+            {...(bottomButtonMode === "wide-voice" ? { className: "col-span-2 aspect-auto" } : {})}
           />
-          <CommandKey
-            keyId="command-6"
-            keycapId={commandKeycaps["command-6"]}
-            pressed={pressedControls.has("command-6")}
-            onEdit={onEditCommandKey}
-          />
+          {bottomButtonMode === "split-buttons" ? (
+            <CommandKey
+              keyId="command-6"
+              keycapId={commandKeycaps["command-6"]}
+              pressed={pressedControls.has("command-6")}
+              onEdit={onEditCommandKey}
+            />
+          ) : null}
           <CommandKey
             keyId="command-7"
             keycapId={commandKeycaps["command-7"]}
@@ -811,7 +880,6 @@ export function CodexMicroSettings({
   pressedControls = EMPTY_PRESSED_CONTROLS,
   lastAction,
   lastActionAt,
-  selectedAgentKey = "agent-1",
   ledEffect = "solid",
   ledStates = EMPTY_LED_STATES,
   ledsAutoDimmed = false,
@@ -823,7 +891,6 @@ export function CodexMicroSettings({
   onOpenInputMonitoringSettings,
   onBrightnessChange,
   onAutoDimChange,
-  onSelectAgentKey,
   onLedEffectChange,
   onApplyPreset,
   onApplyPresetToAll,
@@ -835,6 +902,8 @@ export function CodexMicroSettings({
   const [localAutoDim, setLocalAutoDim] = useState<CodexMicroAutoDimMinutes>(3);
   const [agentSource, setAgentSource] = useState<CodexMicroAgentSource>("priority-chats");
   const [dialMode, setDialMode] = useState<CodexMicroDialMode>("composer-navigation");
+  const [bottomButtonMode, setBottomButtonMode] =
+    useState<CodexMicroBottomButtonMode>("wide-voice");
   const [selectedPresetId, setSelectedPresetId] = useState(
     () => ledPresets.find((preset) => preset.id === "thinking")?.id ?? ledPresets[0]?.id ?? "",
   );
@@ -868,6 +937,7 @@ export function CodexMicroSettings({
   const resetLayout = () => {
     setAgentSource("priority-chats");
     setDialMode("composer-navigation");
+    setBottomButtonMode("wide-voice");
     setCommandKeycaps(DEFAULT_KEYCAPS);
     setDirectionMappings(DEFAULT_DIRECTION_ACTIONS);
   };
@@ -1107,15 +1177,35 @@ export function CodexMicroSettings({
               </Select>
             }
           />
+          <ReferenceRow
+            title="Bottom buttons"
+            description="Use one wide Voice key or split it into separate Voice and Apps keys."
+            control={
+              <Select
+                value={bottomButtonMode}
+                onValueChange={(value) => setBottomButtonMode(value as CodexMicroBottomButtonMode)}
+              >
+                <SelectTrigger aria-label="Bottom button mode" className="w-full sm:w-56">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="wide-voice">Wide Voice button</SelectItem>
+                  <SelectItem value="split-buttons">Separate buttons</SelectItem>
+                </SelectPopup>
+              </Select>
+            }
+          />
           <div className="px-5 py-8 sm:px-8 sm:py-10">
             <CodexMicroBoard
               pressedControls={pressedSet}
-              selectedAgentKey={selectedAgentKey}
               ledStates={ledStates}
+              ledPresets={ledPresets}
               brightness={displayedBrightness}
               ledsAutoDimmed={ledsAutoDimmed}
+              ledControlsEnabled={ledControlsEnabled}
               commandKeycaps={commandKeycaps}
-              onSelectAgentKey={onSelectAgentKey}
+              bottomButtonMode={bottomButtonMode}
+              onApplyPreset={onApplyPreset}
               onEditCommandKey={setEditingCommandKey}
               onEditAnalogStick={() => setAnalogDialogOpen(true)}
             />
@@ -1202,42 +1292,16 @@ export function CodexMicroSettings({
                   </SelectItem>
                 </SelectPopup>
               </Select>
-              <div className="grid grid-cols-6 gap-1">
-                {CODEX_MICRO_AGENT_KEYS.map((keyId, index) => (
-                  <button
-                    key={keyId}
-                    type="button"
-                    aria-label={`Select Agent Key ${index + 1}`}
-                    aria-pressed={selectedAgentKey === keyId}
-                    onClick={() => onSelectAgentKey?.(keyId)}
-                    className={cn(
-                      "flex aspect-square items-center justify-center rounded-md border border-border bg-background font-mono text-[10px] text-muted-foreground outline-none transition hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                      selectedAgentKey === keyId && "border-info bg-info/10 text-info",
-                    )}
-                  >
-                    {index + 1}
-                  </button>
-                ))}
-              </div>
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   size="sm"
-                  disabled={!ledControlsEnabled || !selectedPreset}
-                  onClick={() => {
-                    if (selectedPreset) onApplyPreset?.(selectedPreset, selectedAgentKey);
-                  }}
-                >
-                  Apply one
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
+                  className="col-span-2"
                   disabled={!ledControlsEnabled || !selectedPreset}
                   onClick={() => {
                     if (selectedPreset) onApplyPresetToAll?.(selectedPreset);
                   }}
                 >
-                  Apply all
+                  Apply to all
                 </Button>
                 <Button
                   size="sm"

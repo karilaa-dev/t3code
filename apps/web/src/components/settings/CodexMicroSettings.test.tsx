@@ -67,14 +67,33 @@ describe("CodexMicroSettings", () => {
       />,
     );
 
-    expect(markup).toContain('aria-label="Agent Key 1"');
+    expect(markup).toContain('aria-label="Change Agent Key 1 color"');
     expect(markup).toContain("Dial turned clockwise");
     expect(markup).toContain("Edit APPR command key");
     expect(markup).toContain("Edit CODEX command key");
-    expect(markup).toContain("Edit APPS command key");
     expect(markup).toContain("Edit analog stick mappings");
     expect(markup).toContain("rotate-[38deg]");
     expect(markup).toContain("duration-250");
+  });
+
+  it("keeps the LED panel all-at-once and exposes per-key color menus", () => {
+    const markup = renderToStaticMarkup(
+      <CodexMicroSettings connectionState="connected" protocolState="ready" />,
+    );
+
+    expect(markup).toContain('aria-label="Change Agent Key 1 color"');
+    expect(markup).toContain('aria-label="Change Agent Key 6 color"');
+    expect(markup).toContain("Apply to all");
+    expect(markup).not.toContain("Apply one");
+    expect(markup).not.toContain("Select Agent Key");
+  });
+
+  it("defaults to one wide Voice bottom button", () => {
+    const markup = renderToStaticMarkup(<CodexMicroSettings />);
+
+    expect(markup).toContain('aria-label="Bottom button mode"');
+    expect(markup).not.toContain("Edit APPS command key");
+    expect(markup).toContain("col-span-2 aspect-auto");
   });
 
   it("renders logical LED colors as dark while the physical preview is auto-dimmed", () => {
