@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>T3 Code · Codex Micro Site Access</title>
+    <link rel="stylesheet" href="/extension.css" />
+  </head>
+  <body class="options-shell">
+    <main class="options-panel" aria-labelledby="title">
+      <header class="masthead">
+        <div class="wordmark" aria-hidden="true">
+          <span>T3</span>
+          <span class="wordmark-rule"></span>
+          <span>MICRO</span>
+        </div>
+        <span class="edition">SITE ACCESS / 01</span>
+      </header>
+
+      <section class="options-heading">
+        <p class="eyebrow">Extension permissions</p>
+        <h1 id="title">Trusted T3 Code sites</h1>
+        <p class="lede">
+          Official channels and loopback development servers are built in. Self-hosted sites appear
+          here only after you approve them from the toolbar popup.
+        </p>
+      </section>
+
+      <section class="access-block">
+        <div class="access-heading">
+          <span class="card-label">Built in</span>
+          <span class="count">Always available</span>
+        </div>
+        <ul class="origin-list">
+          <li><code>https://*.app.t3.codes</code><span>Official hosted channels</span></li>
+          <li><code>http(s)://localhost</code><span>Local development, any port</span></li>
+          <li><code>http(s)://127.0.0.1</code><span>Loopback development, any port</span></li>
+        </ul>
+      </section>
+
+      <section class="access-block">
+        <div class="access-heading">
+          <span class="card-label">Self-hosted</span>
+          <span id="custom-count" class="count">0 approved</span>
+        </div>
+        <ul id="custom-origins" class="origin-list">
+          <li class="empty-state">No custom sites have access.</li>
+        </ul>
+      </section>
+
+      <p class="privacy-note">
+        Device reports and configuration stay inside Chrome. This extension has no network
+        permission, analytics, remote code, or native helper.
+      </p>
+    </main>
+    <script type="module" src="/options.ts"></script>
+  </body>
+</html>

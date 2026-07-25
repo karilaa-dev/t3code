@@ -1482,6 +1482,7 @@ function DiagnosticLog({
 
 export function CodexMicroSettings({
   connectionState = "disconnected",
+  connectionTransport = "direct",
   protocolState = "idle",
   device,
   errorMessage,
@@ -1555,6 +1556,7 @@ export function CodexMicroSettings({
       device?.productName ?? "Codex Micro",
       device?.protocolVersion,
       protocolLabel(protocolState),
+      connectionTransport === "extension" ? "Chrome extension" : "This site",
       keepConnected ? "Auto-reconnect on" : undefined,
     ]
       .filter(Boolean)

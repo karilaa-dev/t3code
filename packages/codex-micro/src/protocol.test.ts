@@ -1,3 +1,4 @@
+/** Shared protocol coverage for the official Codex Micro firmware contract. */
 import { describe, expect, it } from "@effect/vitest";
 
 import {

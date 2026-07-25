@@ -1,3 +1,4 @@
+/** Shared lighting writer coverage. */
 import { describe, expect, it, vi } from "@effect/vitest";
 
 import {

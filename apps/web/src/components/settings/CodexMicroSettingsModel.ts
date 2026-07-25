@@ -54,6 +54,7 @@ export type CodexMicroConnectionState =
   | "error";
 
 export type CodexMicroProtocolState = "idle" | "checking" | "ready" | "incompatible";
+export type CodexMicroConnectionTransport = "direct" | "extension";
 export type CodexMicroLedEffect =
   | "off"
   | "solid"
@@ -118,6 +119,7 @@ export interface CodexMicroDeviceSummary {
 
 export interface CodexMicroSettingsProps {
   readonly connectionState?: CodexMicroConnectionState;
+  readonly connectionTransport?: CodexMicroConnectionTransport;
   readonly protocolState?: CodexMicroProtocolState;
   readonly device?: CodexMicroDeviceSummary;
   readonly errorMessage?: string;

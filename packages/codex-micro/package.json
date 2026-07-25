@@ -1,0 +1,43 @@
+{
+  "name": "@t3tools/codex-micro",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./agentLightCatalog": {
+      "types": "./src/agentLightCatalog.ts",
+      "import": "./src/agentLightCatalog.ts"
+    },
+    "./bridge": {
+      "types": "./src/bridge.ts",
+      "import": "./src/bridge.ts"
+    },
+    "./configuration": {
+      "types": "./src/configuration.ts",
+      "import": "./src/configuration.ts"
+    },
+    "./lightingWriter": {
+      "types": "./src/lightingWriter.ts",
+      "import": "./src/lightingWriter.ts"
+    },
+    "./protocol": {
+      "types": "./src/protocol.ts",
+      "import": "./src/protocol.ts"
+    },
+    "./types": {
+      "types": "./src/types.ts",
+      "import": "./src/types.ts"
+    },
+    "./webhid": {
+      "types": "./src/webhid.ts",
+      "import": "./src/webhid.ts"
+    }
+  },
+  "scripts": {
+    "test": "vp test run",
+    "typecheck": "tsgo --noEmit"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

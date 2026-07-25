@@ -33,6 +33,7 @@ import {
 } from ".";
 import { dispatchCodexMicroAction } from "./actionBus";
 import { subscribeCodexMicroComposerNavigation } from "./composerNavigationLighting";
+import { CodexMicroExtensionBridge, type CodexMicroRuntimeClient } from "./extensionBridge";
 import type { CodexMicroConfigurableAgentLightState } from "./agentLightCatalog";
 import {
   CODEX_MICRO_DEFAULT_CONFIGURATION,
@@ -586,6 +587,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
   const [connectionState, setConnectionState] = useState<CodexMicroConnectionState>(() =>
     webHidCapabilityError() ? "unsupported" : "disconnected",
   );
+  const [connectionTransport, setConnectionTransport] = useState<"direct" | "extension">("direct");
   const [protocolState, setProtocolState] = useState<CodexMicroProtocolState>("idle");
   const [device, setDevice] = useState<CodexMicroDeviceSummary>();
   const [errorMessage, setErrorMessage] = useState<string>();
@@ -605,7 +607,8 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
   const [underglowState, setUnderglowState] = useState<CodexMicroZoneState>(OFF_ZONE_STATE);
   const [ledsAutoDimmed, setLedsAutoDimmed] = useState(false);
   const [diagnostics, setDiagnostics] = useState<ReadonlyArray<CodexMicroDiagnosticEntry>>([]);
-  const clientRef = useRef<CodexMicroClient | undefined>(undefined);
+  const clientRef = useRef<CodexMicroRuntimeClient | undefined>(undefined);
+  const extensionBridgeRef = useRef<CodexMicroExtensionBridge | undefined>(undefined);
   const connectionInFlightRef = useRef(false);
   const protocolReadyRef = useRef(false);
   const mountedRef = useRef(true);
@@ -657,13 +660,24 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
   const configurationRef = useRef(configuration);
   configurationRef.current = configuration;
 
+  const updateConfiguration = useCallback(
+    (update: (current: unknown) => unknown) => {
+      setStoredConfiguration((current: unknown) => {
+        const next = update(current);
+        extensionBridgeRef.current?.setConfiguration(normalizeCodexMicroConfiguration(next));
+        return next;
+      });
+    },
+    [setStoredConfiguration],
+  );
+
   const setControlAction = useCallback(
     (controlId: CodexMicroControlId, actionId: CodexMicroActionId) => {
-      setStoredConfiguration((current: unknown) =>
+      updateConfiguration((current: unknown) =>
         setCodexMicroControlAction(current, controlId, actionId),
       );
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const setCommandAssignment = useCallback(
@@ -672,57 +686,57 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
       keycapId: CodexMicroKeycapId,
       actionId: CodexMicroActionId,
     ) => {
-      setStoredConfiguration((current: unknown) =>
+      updateConfiguration((current: unknown) =>
         setCodexMicroCommandAssignment(current, commandId, keycapId, actionId),
       );
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const setAgentKeyMode = useCallback(
     (mode: CodexMicroAgentKeyMode) => {
-      setStoredConfiguration((current: unknown) => setCodexMicroAgentKeyMode(current, mode));
+      updateConfiguration((current: unknown) => setCodexMicroAgentKeyMode(current, mode));
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const setKnobMode = useCallback(
     (mode: CodexMicroKnobMode) => {
-      setStoredConfiguration((current: unknown) => setCodexMicroKnobMode(current, mode));
+      updateConfiguration((current: unknown) => setCodexMicroKnobMode(current, mode));
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const setBottomButtonMode = useCallback(
     (mode: CodexMicroBottomButtonMode) => {
-      setStoredConfiguration((current: unknown) => setCodexMicroBottomButtonMode(current, mode));
+      updateConfiguration((current: unknown) => setCodexMicroBottomButtonMode(current, mode));
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const setAgentLightColor = useCallback(
     (state: CodexMicroConfigurableAgentLightState, color: string) => {
-      setStoredConfiguration((current: unknown) =>
+      updateConfiguration((current: unknown) =>
         setCodexMicroAgentLightColor(current, state, color),
       );
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const resetAgentLightColor = useCallback(
     (state: CodexMicroConfigurableAgentLightState) => {
-      setStoredConfiguration((current: unknown) => resetCodexMicroAgentLightColor(current, state));
+      updateConfiguration((current: unknown) => resetCodexMicroAgentLightColor(current, state));
     },
-    [setStoredConfiguration],
+    [updateConfiguration],
   );
 
   const resetAgentLightColors = useCallback(() => {
-    setStoredConfiguration((current: unknown) => resetCodexMicroAgentLightColors(current));
-  }, [setStoredConfiguration]);
+    updateConfiguration((current: unknown) => resetCodexMicroAgentLightColors(current));
+  }, [updateConfiguration]);
 
   const resetConfiguration = useCallback(() => {
-    setStoredConfiguration((current: unknown) => resetCodexMicroLayout(current));
-  }, [setStoredConfiguration]);
+    updateConfiguration((current: unknown) => resetCodexMicroLayout(current));
+  }, [updateConfiguration]);
 
   const updateConnectionIntent = useCallback(
     (nextKeepConnected: boolean) => {
@@ -834,6 +848,11 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
   scheduleReconnectRef.current = scheduleReconnect;
 
   const refreshGrantedDevices = useCallback(async () => {
+    const extensionSnapshot = extensionBridgeRef.current?.snapshot;
+    if (extensionSnapshot) {
+      setGrantedDeviceCount(extensionSnapshot.grantedDeviceCount);
+      return;
+    }
     if (webHidCapabilityError()) {
       setGrantedDeviceCount(0);
       return;
@@ -1120,7 +1139,12 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
 
   const connectWithMode = useCallback(
     async (mode: CodexMicroConnectionMode) => {
-      const capabilityError = webHidCapabilityError();
+      const extensionBridge = extensionBridgeRef.current;
+      if (extensionBridge && mode === "chooser") {
+        await extensionBridge.openSetup();
+        return;
+      }
+      const capabilityError = extensionBridge ? undefined : webHidCapabilityError();
       if (capabilityError) {
         setConnectionState("unsupported");
         setErrorMessage(connectionErrorMessage(capabilityError));
@@ -1131,7 +1155,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
 
       try {
         if (clientRef.current) {
-          await closeSession({ turnOff: true, resetUi: true });
+          await closeSession({ turnOff: !extensionBridge, resetUi: true });
         }
         const attempt = ++attemptRef.current;
         protocolReadyRef.current = false;
@@ -1142,7 +1166,16 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
         setLedsAutoDimmed(false);
         setErrorMessage(undefined);
         try {
-          const client = await connectCodexMicroForMode(mode, handlersRef.current);
+          let client: CodexMicroRuntimeClient;
+          if (extensionBridge) {
+            setConnectionTransport("extension");
+            extensionBridge.setHandlers(handlersRef.current);
+            await extensionBridge.connect();
+            client = extensionBridge.createClient();
+          } else {
+            setConnectionTransport("direct");
+            client = await connectCodexMicroForMode(mode, handlersRef.current);
+          }
           if (!mountedRef.current || attemptRef.current !== attempt) {
             await client.close();
             return;
@@ -1299,6 +1332,13 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
   );
 
   const disconnect = useCallback(async () => {
+    const extensionBridge = extensionBridgeRef.current;
+    if (extensionBridge) {
+      await extensionBridge.disconnectDevice();
+      await closeSession({ turnOff: false, resetUi: true });
+      await refreshGrantedDevices();
+      return;
+    }
     updateConnectionIntent(false);
     await closeSession({ turnOff: true, resetUi: true });
     await refreshGrantedDevices();
@@ -1776,6 +1816,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
       const normalized = normalizeBrightness(nextBrightness);
       brightnessRef.current = normalized;
       setBrightness(normalized);
+      extensionBridgeRef.current?.setBrightness(normalized);
       clearBrightnessCommitTimer();
       brightnessCommitTimerRef.current = window.setTimeout(() => {
         brightnessCommitTimerRef.current = undefined;
@@ -1804,6 +1845,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
     (minutes: CodexMicroAutoDimMinutes) => {
       autoDimMinutesRef.current = minutes;
       setAutoDimMinutes(minutes);
+      extensionBridgeRef.current?.setAutoDim(minutes);
       clearAutoDimTimer();
       if (minutes === 0) {
         if (isAutoDimmedRef.current) restoreAutoDimPreviewRef.current();
@@ -1837,6 +1879,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
       onDiagnostic: handleTransportDiagnostic,
       onDisconnect: handleUnexpectedDisconnect,
     };
+    extensionBridgeRef.current?.setHandlers(handlersRef.current);
   }, [
     handleControl,
     handleMessage,
@@ -1844,6 +1887,90 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
     handleTransportDiagnostic,
     handleUnexpectedDisconnect,
   ]);
+
+  useEffect(() => {
+    let disposed = false;
+    let detectedBridge: CodexMicroExtensionBridge | undefined;
+    let unsubscribe: () => void = () => undefined;
+
+    void CodexMicroExtensionBridge.detect(
+      {
+        configuration: configurationRef.current,
+        brightness: brightnessRef.current,
+        autoDimMinutes: autoDimMinutesRef.current,
+      },
+      handlersRef.current,
+    ).then((bridge) => {
+      if (!bridge || disposed) {
+        bridge?.dispose();
+        return;
+      }
+      detectedBridge = bridge;
+      extensionBridgeRef.current = bridge;
+      setConnectionTransport("extension");
+      appendDiagnostic("info", "Using the Codex Micro Chrome extension bridge");
+      unsubscribe = bridge.subscribe((snapshot) => {
+        if (!mountedRef.current || extensionBridgeRef.current !== bridge) return;
+        keepConnectedRef.current = snapshot.keepConnected;
+        setKeepConnected(snapshot.keepConnected);
+        configurationRef.current = normalizeCodexMicroConfiguration(snapshot.configuration);
+        setStoredConfiguration(snapshot.configuration);
+        brightnessRef.current = snapshot.brightness;
+        setBrightness(snapshot.brightness);
+        autoDimMinutesRef.current = snapshot.autoDimMinutes;
+        setAutoDimMinutes(snapshot.autoDimMinutes);
+        setGrantedDeviceCount(snapshot.grantedDeviceCount);
+        setConnectionState(snapshot.connectionState);
+        setProtocolState(snapshot.protocolState);
+        setErrorMessage(snapshot.errorMessage);
+        setDevice(
+          snapshot.device
+            ? {
+                productName: snapshot.device.productName,
+                vendorId: snapshot.device.vendorId,
+                productId: snapshot.device.productId,
+                reportId: snapshot.device.reportId,
+                reportSize: snapshot.device.reportSize,
+                ...(snapshot.device.protocolVersion
+                  ? { protocolVersion: snapshot.device.protocolVersion }
+                  : {}),
+                deviceStatus: "Status received",
+                ...(snapshot.device.batteryPercentage === undefined
+                  ? {}
+                  : { batteryPercentage: snapshot.device.batteryPercentage }),
+                ...(snapshot.device.charging === undefined
+                  ? {}
+                  : { charging: snapshot.device.charging }),
+                ...(snapshot.device.profile === undefined
+                  ? {}
+                  : { profile: snapshot.device.profile }),
+                ...(snapshot.device.layer === undefined ? {} : { layer: snapshot.device.layer }),
+              }
+            : undefined,
+        );
+
+        if (snapshot.protocolState === "ready") {
+          protocolReadyRef.current = true;
+          const extensionClient = bridge.createClient();
+          clientRef.current = extensionClient;
+          lightingWriterRef.current.setTransport(extensionClient);
+          flushOperationalLightsRef.current();
+        } else {
+          protocolReadyRef.current = false;
+          clientRef.current = undefined;
+          lightingWriterRef.current.setTransport(undefined);
+          pressedControlsRef.current = new Set();
+          setPressedControls(pressedControlsRef.current);
+        }
+      });
+    });
+
+    return () => {
+      disposed = true;
+      unsubscribe();
+      detectedBridge?.dispose();
+    };
+  }, [appendDiagnostic, setKeepConnected, setStoredConfiguration]);
 
   useEffect(
     () =>
@@ -1870,6 +1997,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
     mountedRef.current = true;
     const hid = getDefaultWebHidEnvironment().hid;
     const handleDeviceConnectionChange: HidConnectionListener = () => {
+      if (extensionBridgeRef.current) return;
       void refreshGrantedDevices();
       if (keepConnectedRef.current && !clientRef.current?.connected) {
         reconnectRef.current();
@@ -1880,7 +2008,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
     void refreshGrantedDevices();
 
     if (keepConnectedRef.current) {
-      window.setTimeout(() => reconnectRef.current(), 0);
+      window.setTimeout(() => reconnectRef.current(), 700);
     }
 
     return () => {
@@ -1891,7 +2019,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
       clearAutoDimTimer();
       clearBrightnessCommitTimer();
       clearSelectionFlashTimer();
-      void closeSession({ turnOff: true, resetUi: false });
+      void closeSession({ turnOff: !extensionBridgeRef.current, resetUi: false });
     };
   }, [
     appendDiagnostic,
@@ -1918,6 +2046,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
       clearManualLedPreview,
       resetConfiguration,
       connectionState,
+      connectionTransport,
       protocolState,
       grantedDeviceCount,
       keepConnected,
@@ -1963,6 +2092,7 @@ export function CodexMicroProvider({ children }: CodexMicroProviderProps): React
       configuration,
       connectWithMode,
       connectionState,
+      connectionTransport,
       device,
       diagnostics,
       disconnect,

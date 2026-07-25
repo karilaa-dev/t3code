@@ -1,3 +1,4 @@
+/** Shared WebHID client coverage. */
 import { describe, expect, it, vi } from "@effect/vitest";
 
 import { CODEX_MICRO_FILTER, CODEX_MICRO_REPORT_ID, encodeJsonReports } from "./protocol";

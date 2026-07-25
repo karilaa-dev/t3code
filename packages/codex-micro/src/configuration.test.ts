@@ -1,3 +1,4 @@
+/** Shared configuration normalization and migration coverage. */
 import { describe, expect, it } from "@effect/vitest";
 
 import {

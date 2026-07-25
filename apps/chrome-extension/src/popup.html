@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>T3 Code · Codex Micro</title>
+    <link rel="stylesheet" href="/extension.css" />
+  </head>
+  <body class="popup-shell">
+    <main class="panel" aria-labelledby="title">
+      <header class="masthead">
+        <div class="wordmark" aria-hidden="true">
+          <span>T3</span>
+          <span class="wordmark-rule"></span>
+          <span>MICRO</span>
+        </div>
+        <span id="connection-chip" class="status-chip" data-state="disconnected">
+          <span class="status-dot"></span>
+          <span id="connection-label">Offline</span>
+        </span>
+      </header>
+
+      <section class="hero">
+        <p class="eyebrow">Hardware link / Chrome</p>
+        <h1 id="title">One console.<br />Every T3 tab.</h1>
+        <p id="device-detail" class="lede">
+          Select your official Codex Micro once. The focused T3 Code tab takes control.
+        </p>
+      </section>
+
+      <section class="device-card" aria-live="polite">
+        <div class="device-visual" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="device-copy">
+          <span class="card-label">Device</span>
+          <strong id="device-name">Codex Micro</strong>
+          <span id="device-meta">No extension grant yet</span>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button id="primary-action" class="button button-primary" type="button">
+          Select Codex Micro
+        </button>
+        <button id="disconnect-action" class="button button-quiet" type="button" hidden>
+          Disconnect
+        </button>
+      </div>
+
+      <section class="site-card">
+        <div>
+          <span class="card-label">Current site</span>
+          <strong id="site-name">No web page selected</strong>
+          <span id="site-detail">Open a T3 Code tab to use the device.</span>
+        </div>
+        <button id="site-action" class="text-action" type="button" hidden>Enable</button>
+      </section>
+
+      <footer>
+        <button id="open-t3-settings" class="footer-link" type="button" disabled>
+          Open T3 Micro settings
+        </button>
+        <a class="footer-link" href="/options.html" target="_blank">Site access</a>
+      </footer>
+
+      <p id="message" class="message" role="status" hidden></p>
+    </main>
+    <script type="module" src="/popup.ts"></script>
+  </body>
+</html>
