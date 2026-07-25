@@ -23,7 +23,15 @@ import {
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
-import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
+import {
+  applyClaudePromptEffortPrefix,
+  buildProviderOptionSelectionsFromDescriptors,
+  createModelSelection,
+  getProviderOptionCurrentValue,
+  getProviderOptionDescriptors,
+  isClaudeUltrathinkPrompt,
+  normalizeModelSlug,
+} from "@t3tools/shared/model";
 import {
   memo,
   useCallback,
@@ -98,6 +106,10 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import {
+  clearCodexMicroComposerNavigationSource,
+  setCodexMicroComposerNavigationOpen,
+} from "../../codex-micro/composerNavigationLighting";
+import {
   BotIcon,
   CircleAlertIcon,
   ListTodoIcon,
@@ -110,7 +122,11 @@ import {
   XIcon,
 } from "lucide-react";
 import { proposedPlanTitle } from "../../proposedPlan";
-import { getProviderDisplayName, getProviderInteractionModeToggle } from "../../providerModels";
+import {
+  getProviderDisplayName,
+  getProviderInteractionModeToggle,
+  getProviderModelCapabilities,
+} from "../../providerModels";
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
@@ -408,6 +424,9 @@ export interface ChatComposerHandle {
   openModelPicker: () => void;
   toggleModelPicker: () => void;
   isModelPickerOpen: () => boolean;
+  nudgeComposerOption: (direction: "previous" | "next") => boolean;
+  selectComposerOption: () => boolean;
+  cycleReasoningEffort: (direction: "decrease" | "increase") => boolean;
   readSnapshot: () => {
     value: string;
     cursor: number;
@@ -670,6 +689,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (store) => store.syncPersistedAttachments,
   );
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
+  const setProviderModelOptions = useComposerDraftStore((store) => store.setProviderModelOptions);
 
   // ------------------------------------------------------------------
   // Model state
@@ -902,6 +922,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  const [codexMicroComposerSource] = useState(() => randomUUID());
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const isComposerCollapsedMobile =
@@ -1687,6 +1708,81 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [composerHighlightedItemId, composerMenuItems],
   );
 
+  const cycleReasoningEffort = useCallback(
+    (direction: "decrease" | "increase"): boolean => {
+      const caps = getProviderModelCapabilities(
+        selectedProviderModels,
+        selectedModel,
+        selectedProvider,
+      );
+      const descriptors = getProviderOptionDescriptors({
+        caps,
+        selections: composerModelOptions?.[selectedInstanceId],
+      });
+      const descriptor = descriptors.find(
+        (candidate) => candidate.type === "select" && candidate.options.length > 0,
+      );
+      if (!descriptor || descriptor.type !== "select") return false;
+      const promptInjectedValue = descriptor.promptInjectedValues?.find((value) =>
+        descriptor.options.some((option) => option.id === value),
+      );
+      const promptControlsReasoning =
+        promptInjectedValue !== undefined && isClaudeUltrathinkPrompt(promptRef.current);
+      const currentValue = promptControlsReasoning
+        ? promptInjectedValue
+        : getProviderOptionCurrentValue(descriptor);
+      const currentIndex = descriptor.options.findIndex((option) => option.id === currentValue);
+      const offset = direction === "increase" ? 1 : -1;
+      let baseIndex = currentIndex;
+      if (currentIndex < 0) {
+        baseIndex = direction === "increase" ? -1 : 0;
+      }
+      const nextIndex = Math.max(0, Math.min(descriptor.options.length - 1, baseIndex + offset));
+      const nextValue = descriptor.options[nextIndex]?.id;
+      if (!nextValue || nextValue === currentValue) return false;
+      if (descriptor.promptInjectedValues?.includes(nextValue)) {
+        const nextPrompt =
+          promptRef.current.trim().length === 0
+            ? "Ultrathink:\n"
+            : applyClaudePromptEffortPrefix(promptRef.current, "ultrathink");
+        setPromptFromTraits(nextPrompt);
+        return true;
+      }
+      if (promptControlsReasoning) {
+        const promptWithoutPrefix = promptRef.current.replace(/^Ultrathink:\s*/i, "");
+        if (isClaudeUltrathinkPrompt(promptWithoutPrefix)) return false;
+        setPromptFromTraits(promptWithoutPrefix);
+      }
+      const nextDescriptors = descriptors.map((candidate) =>
+        candidate.id === descriptor.id && candidate.type === "select"
+          ? { ...candidate, currentValue: nextValue }
+          : candidate,
+      );
+      setProviderModelOptions(
+        composerDraftTarget,
+        selectedProvider,
+        buildProviderOptionSelectionsFromDescriptors(nextDescriptors),
+        {
+          instanceId: selectedInstanceId,
+          model: selectedModel,
+          persistSticky: true,
+        },
+      );
+      return true;
+    },
+    [
+      composerDraftTarget,
+      composerModelOptions,
+      promptRef,
+      selectedInstanceId,
+      selectedModel,
+      selectedProvider,
+      selectedProviderModels,
+      setPromptFromTraits,
+      setProviderModelOptions,
+    ],
+  );
+
   const blurMobileComposerAfterSend = useCallback(() => {
     if (!isMobileViewport) return;
     if (composerBlurFrameRef.current !== null) {
@@ -1999,6 +2095,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, [isMobileViewport]);
 
   useEffect(() => {
+    setCodexMicroComposerNavigationOpen(codexMicroComposerSource, isComposerModelPickerOpen);
+    return () => clearCodexMicroComposerNavigationSource(codexMicroComposerSource);
+  }, [codexMicroComposerSource, isComposerModelPickerOpen]);
+
+  useEffect(() => {
     return () => {
       if (composerBlurFrameRef.current !== null) {
         window.cancelAnimationFrame(composerBlurFrameRef.current);
@@ -2032,6 +2133,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setIsComposerModelPickerOpen((open) => !open);
       },
       isModelPickerOpen: () => isComposerModelPickerOpen,
+      nudgeComposerOption: (direction: "previous" | "next") => {
+        if (composerMenuItems.length === 0) {
+          composerEditorRef.current?.focusAtEnd();
+          return false;
+        }
+        nudgeComposerMenuHighlight(direction === "next" ? "ArrowDown" : "ArrowUp");
+        return true;
+      },
+      selectComposerOption: () => {
+        const selectedItem =
+          composerMenuItems.find((item) => item.id === composerHighlightedItemId) ??
+          composerMenuItems[0];
+        if (!selectedItem) {
+          composerEditorRef.current?.focusAtEnd();
+          return false;
+        }
+        onSelectComposerItem(selectedItem);
+        return true;
+      },
+      cycleReasoningEffort,
       readSnapshot: () => {
         return readComposerSnapshot();
       },
@@ -2108,6 +2229,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeThread,
       composerDraftTarget,
       composerCursor,
+      composerHighlightedItemId,
+      composerMenuItems,
+      cycleReasoningEffort,
       composerTerminalContexts,
       insertComposerDraftTerminalContext,
       promptRef,
@@ -2127,6 +2251,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedModelOptionsForDispatch,
       selectedModelSelection,
       noProviderAvailable,
+      nudgeComposerMenuHighlight,
+      onSelectComposerItem,
       selectedPromptEffort,
       selectedProvider,
       selectedProviderModels,

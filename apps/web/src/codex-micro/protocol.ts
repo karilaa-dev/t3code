@@ -56,8 +56,12 @@ export interface InvalidReportFragment {
   readonly reason: string;
 }
 
-export function encodeJsonReports(message: unknown): readonly Uint8Array[] {
-  const bytes = textEncoder.encode(`${JSON.stringify(message)}\n`);
+export function encodeJsonReports(
+  message: unknown,
+  options: { readonly newlineTerminated?: boolean } = {},
+): readonly Uint8Array[] {
+  const json = JSON.stringify(message);
+  const bytes = textEncoder.encode(options.newlineTerminated === false ? json : `${json}\n`);
   const reports: Uint8Array[] = [];
 
   for (let offset = 0; offset < bytes.length; offset += CODEX_MICRO_FRAGMENT_BYTES) {

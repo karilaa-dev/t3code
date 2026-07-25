@@ -70,6 +70,15 @@ import {
   type SidebarThreadPreviewCount,
   type SidebarThreadSortOrder,
 } from "@t3tools/contracts/settings";
+import {
+  resolveCodexMicroThreadNavigation,
+  selectCodexMicroAgentThreadKeys,
+  subscribeCodexMicroAction,
+  type CodexMicroActionHandler,
+} from "../codex-micro/actionBus";
+import { useCodexMicro } from "../codex-micro/CodexMicroProvider";
+import type { CodexMicroThreadAgentLightState } from "../codex-micro/agentLightCatalog";
+import { resolveCodexMicroAgentLightBoard } from "../codex-micro/lighting";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { isElectron } from "../env";
@@ -176,7 +185,7 @@ import {
   useSidebar,
 } from "./ui/sidebar";
 import { useThreadSelectionStore } from "../threadSelectionStore";
-import { openCommandPalette } from "../commandPaletteBus";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import {
   archiveSelectedThreadEntries,
   buildMultiSelectThreadContextMenuItems,
@@ -187,6 +196,7 @@ import {
   resolveProjectStatusIndicator,
   resolveSidebarNewThreadSeedContext,
   resolveSidebarNewThreadEnvMode,
+  resolveCodexMicroThreadLightState,
   resolveThreadRowClassName,
   resolveThreadStatusPill,
   orderItemsByPreferredIds,
@@ -3055,6 +3065,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
 
 export default function Sidebar() {
   const projects = useProjects();
+  const { configuration: codexMicroConfiguration, setOperationalAgentKeyLights } = useCodexMicro();
   const sidebarThreads = useThreadShells();
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const projectOrder = useUiStateStore((store) => store.projectOrder);
@@ -3083,6 +3094,7 @@ export default function Sidebar() {
     [routeDraftThread, routeTarget],
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
+  const threadLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const routeTerminalOpen = useTerminalUiStateStore((state) =>
     routeThreadRef
       ? selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef).terminalOpen
@@ -3331,6 +3343,13 @@ export default function Sidebar() {
     () => sidebarThreads.filter((thread) => thread.archivedAt === null),
     [sidebarThreads],
   );
+  const recentCodexMicroThreadKeys = useMemo(
+    () =>
+      sortThreads(visibleThreads, "updated_at").map((thread) =>
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      ),
+    [visibleThreads],
+  );
   const sortedProjects = useMemo(() => {
     const sortableProjects = sidebarProjects.map((project) => ({
       ...project,
@@ -3426,6 +3445,34 @@ export default function Sidebar() {
     () => [...threadJumpCommandByKey.keys()],
     [threadJumpCommandByKey],
   );
+  const codexMicroThreadLightStates = useMemo(() => {
+    const states = new Map<string, CodexMicroThreadAgentLightState>();
+    for (const thread of visibleThreads) {
+      const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+      const lastVisitedAt = threadLastVisitedAtById[threadKey];
+      states.set(threadKey, resolveCodexMicroThreadLightState(thread, lastVisitedAt));
+    }
+    return states;
+  }, [threadLastVisitedAtById, visibleThreads]);
+  const codexMicroAgentLightBoard = useMemo(
+    () =>
+      resolveCodexMicroAgentLightBoard({
+        mode: codexMicroConfiguration.agentKeyMode,
+        priorityThreadKeys: threadJumpThreadKeys,
+        recentThreadKeys: recentCodexMicroThreadKeys,
+        actionByAgentKey: codexMicroConfiguration.actionByControl,
+        threadStateByKey: codexMicroThreadLightStates,
+        focusedThreadKey: routeThreadKey,
+      }),
+    [
+      codexMicroConfiguration.actionByControl,
+      codexMicroConfiguration.agentKeyMode,
+      codexMicroThreadLightStates,
+      recentCodexMicroThreadKeys,
+      routeThreadKey,
+      threadJumpThreadKeys,
+    ],
+  );
   const sidebarShortcutContext = {
     terminalFocus: false,
     terminalOpen: routeTerminalOpen,
@@ -3465,6 +3512,57 @@ export default function Sidebar() {
       }),
     [prewarmedSidebarThreadKeys],
   );
+  const navigateToSidebarThreadKey = useCallback(
+    (targetThreadKey: string | null): boolean => {
+      if (!targetThreadKey) return false;
+      const targetThread = sidebarThreadByKey.get(targetThreadKey);
+      if (!targetThread) return false;
+      navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+      return true;
+    },
+    [navigateToThread, sidebarThreadByKey],
+  );
+  const runCodexMicroThreadAction = useCallback<CodexMicroActionHandler>(
+    (actionId) => {
+      if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
+      const navigation = resolveCodexMicroThreadNavigation(actionId);
+      if (!navigation) return false;
+      if (navigation.kind === "jump") {
+        const agentThreadKeys = selectCodexMicroAgentThreadKeys(
+          codexMicroConfiguration.agentKeyMode,
+          {
+            recent: recentCodexMicroThreadKeys,
+            priority: threadJumpThreadKeys,
+          },
+        );
+        return navigateToSidebarThreadKey(agentThreadKeys[navigation.index] ?? null);
+      }
+      return navigateToSidebarThreadKey(
+        resolveAdjacentThreadId({
+          threadIds: orderedSidebarThreadKeys,
+          currentThreadId: routeThreadKey,
+          direction: navigation.direction,
+        }),
+      );
+    },
+    [
+      codexMicroConfiguration.agentKeyMode,
+      navigateToSidebarThreadKey,
+      orderedSidebarThreadKeys,
+      recentCodexMicroThreadKeys,
+      routeThreadKey,
+      threadJumpThreadKeys,
+    ],
+  );
+
+  useEffect(
+    () => subscribeCodexMicroAction(runCodexMicroThreadAction),
+    [runCodexMicroThreadAction],
+  );
+
+  useEffect(() => {
+    setOperationalAgentKeyLights(codexMicroAgentLightBoard);
+  }, [codexMicroAgentLightBoard, setOperationalAgentKeyLights]);
 
   useEffect(() => {
     updateThreadJumpHintsVisibility(shouldShowThreadJumpHintsNow);
@@ -3483,43 +3581,21 @@ export default function Sidebar() {
         context: shortcutContext,
       });
       const traversalDirection = threadTraversalDirectionFromCommand(command);
+      const jumpIndex = threadJumpIndexFromCommand(command ?? "");
+      let targetThreadKey: string | null = null;
       if (traversalDirection !== null) {
-        const targetThreadKey = resolveAdjacentThreadId({
+        targetThreadKey = resolveAdjacentThreadId({
           threadIds: orderedSidebarThreadKeys,
           currentThreadId: routeThreadKey,
           direction: traversalDirection,
         });
-        if (!targetThreadKey) {
-          return;
-        }
-        const targetThread = sidebarThreadByKey.get(targetThreadKey);
-        if (!targetThread) {
-          return;
-        }
-
+      } else if (jumpIndex !== null) {
+        targetThreadKey = threadJumpThreadKeys[jumpIndex] ?? null;
+      }
+      if (navigateToSidebarThreadKey(targetThreadKey)) {
         event.preventDefault();
         event.stopPropagation();
-        navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
-        return;
       }
-
-      const jumpIndex = threadJumpIndexFromCommand(command ?? "");
-      if (jumpIndex === null) {
-        return;
-      }
-
-      const targetThreadKey = threadJumpThreadKeys[jumpIndex];
-      if (!targetThreadKey) {
-        return;
-      }
-      const targetThread = sidebarThreadByKey.get(targetThreadKey);
-      if (!targetThread) {
-        return;
-      }
-
-      event.preventDefault();
-      event.stopPropagation();
-      navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
     };
 
     window.addEventListener("keydown", onWindowKeyDown);
@@ -3530,11 +3606,10 @@ export default function Sidebar() {
   }, [
     getCurrentSidebarShortcutContext,
     keybindings,
-    navigateToThread,
+    navigateToSidebarThreadKey,
     orderedSidebarThreadKeys,
     platform,
     routeThreadKey,
-    sidebarThreadByKey,
     threadJumpThreadKeys,
   ]);
 

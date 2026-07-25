@@ -18,6 +18,8 @@ import type {
   CodexMicroDiagnostic,
   CodexMicroLightUpdate,
   CodexMicroProbeResult,
+  CodexMicroRgbConfig,
+  CodexMicroRgbZone,
   CodexMicroRpcResponse,
   HidCollectionInfoLike,
   HidConnectionListener,
@@ -366,17 +368,15 @@ export class CodexMicroClient {
   }
 
   async probe(): Promise<CodexMicroProbeResult> {
-    const [version, status] = await Promise.all([
-      this.request("sys.version"),
-      this.request("device.status"),
-    ]);
+    const status = await this.request("device.status");
+    const version = await this.request("sys.version");
     return { version, status, deviceStatus: parseDeviceStatus(status) };
   }
 
   async setThreadStatus(updates: readonly CodexMicroLightUpdate[]): Promise<unknown> {
     if (
       updates.some(
-        ({ id, c, b }) =>
+        ({ id, c, b, e, s, sk, sa }) =>
           !Number.isInteger(id) ||
           id < 0 ||
           id > 5 ||
@@ -385,12 +385,39 @@ export class CodexMicroClient {
           c > 0xffffff ||
           !Number.isFinite(b) ||
           b < 0 ||
-          b > 1,
+          b > 1 ||
+          !Number.isInteger(e) ||
+          e < 0 ||
+          e > 6 ||
+          (s !== undefined && (!Number.isFinite(s) || s < 0 || s > 1)) ||
+          (sk !== undefined && sk !== 0 && sk !== 1) ||
+          (sa !== undefined && sa !== 0 && sa !== 1),
       )
     ) {
       throw new RangeError("Invalid Codex Micro light update");
     }
     return this.request("v.oai.thstatus", updates);
+  }
+
+  async setRgbConfig(config: CodexMicroRgbConfig): Promise<unknown> {
+    const isValidZone = ({ e, b, s, m, c }: CodexMicroRgbZone): boolean =>
+      Number.isInteger(e) &&
+      e >= 0 &&
+      e <= 6 &&
+      Number.isFinite(b) &&
+      b >= 0 &&
+      b <= 1 &&
+      Number.isFinite(s) &&
+      s >= 0 &&
+      s <= 1 &&
+      m === 0 &&
+      Number.isInteger(c) &&
+      c >= 0 &&
+      c <= 0xffffff;
+    if (!isValidZone(config.keys) || !isValidZone(config.ambient)) {
+      throw new RangeError("Invalid Codex Micro RGB zone configuration");
+    }
+    return this.request("v.oai.rgbcfg", config);
   }
 
   async request(method: string, params?: unknown): Promise<unknown> {
@@ -411,6 +438,11 @@ export class CodexMicroClient {
       }, this.#requestTimeoutMs);
       this.#pending.set(id, { resolve, reject, timer });
     });
+    // A physical device can answer synchronously from the final sendReport().
+    // Mark the inner response promise as handled before sending so an RPC error
+    // cannot briefly surface as an unhandled rejection before this method
+    // returns the same promise to its caller.
+    void response.catch(() => undefined);
 
     try {
       await this.send(request);
@@ -428,7 +460,9 @@ export class CodexMicroClient {
   send(message: unknown): Promise<void> {
     const operation = this.#writeTail.then(async () => {
       this.#assertConnected();
-      const reports = encodeJsonReports(message);
+      // Official physical-device requests are bare JSON. Newlines are reserved
+      // for device-to-host and virtual-device message framing.
+      const reports = encodeJsonReports(message, { newlineTerminated: false });
       for (let index = 0; index < reports.length; index += 1) {
         const report = reports[index] as Uint8Array;
         try {

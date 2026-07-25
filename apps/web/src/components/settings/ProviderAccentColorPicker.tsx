@@ -80,7 +80,7 @@ function hsvToHex(hue: number, saturation: number, value: number) {
     .join("")}`;
 }
 
-function ProviderCustomColorPanel(props: {
+export function HsvHexColorPanel(props: {
   readonly value: string;
   readonly onCommit: (value: string) => void;
 }) {
@@ -88,6 +88,11 @@ function ProviderCustomColorPanel(props: {
   const initialHsv = useMemo(() => hexToHsv(props.value), [props.value]);
   const [hsv, setHsv] = useState(initialHsv);
   const currentColor = hsvToHex(hsv.h, hsv.s, hsv.v);
+  const [hexDraft, setHexDraft] = useState(currentColor);
+
+  useEffect(() => {
+    setHexDraft(currentColor);
+  }, [currentColor]);
 
   const commitHsv = useCallback(
     (nextHsv: typeof hsv) => {
@@ -162,12 +167,16 @@ function ProviderCustomColorPanel(props: {
           />
         </div>
         <input
-          value={currentColor}
+          value={hexDraft}
           onChange={(event) => {
             const nextColor = event.currentTarget.value;
+            setHexDraft(nextColor);
             if (!/^#[\da-f]{6}$/i.test(nextColor)) return;
             setHsv(hexToHsv(nextColor));
             props.onCommit(nextColor);
+          }}
+          onBlur={() => {
+            if (!/^#[\da-f]{6}$/i.test(hexDraft)) setHexDraft(currentColor);
           }}
           className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground outline-none transition-colors focus:border-ring"
           aria-label="Custom hex accent color"
@@ -216,7 +225,7 @@ function ProviderCustomColorPicker(props: {
         sideOffset={6}
         className="overflow-hidden rounded-md p-0 [--viewport-inline-padding:0px] [&_[data-slot=popover-viewport]]:p-0"
       >
-        <ProviderCustomColorPanel value={normalized} onCommit={props.onCommit} />
+        <HsvHexColorPanel value={normalized} onCommit={props.onCommit} />
       </PopoverPopup>
     </Popover>
   );

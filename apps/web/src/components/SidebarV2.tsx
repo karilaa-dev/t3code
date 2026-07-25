@@ -45,6 +45,15 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  resolveCodexMicroThreadNavigation,
+  selectCodexMicroAgentThreadKeys,
+  subscribeCodexMicroAction,
+  type CodexMicroActionHandler,
+} from "../codex-micro/actionBus";
+import { useCodexMicro } from "../codex-micro/CodexMicroProvider";
+import type { CodexMicroThreadAgentLightState } from "../codex-micro/agentLightCatalog";
+import { resolveCodexMicroAgentLightBoard } from "../codex-micro/lighting";
 import { isElectron } from "../env";
 import {
   resolveShortcutCommand,
@@ -65,7 +74,7 @@ import { useUiStateStore } from "../uiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { openCommandPalette } from "../commandPaletteBus";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
@@ -76,7 +85,11 @@ import { threadEnvironment } from "../state/threads";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
-import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
+import {
+  buildThreadRouteParams,
+  resolveActiveThreadRouteRef,
+  resolveThreadRouteTarget,
+} from "../threadRoutes";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import type { SidebarThreadSummary } from "../types";
 import { cn } from "~/lib/utils";
@@ -85,6 +98,7 @@ import {
   hasUnseenCompletion,
   isTrailingDoubleClick,
   resolveAdjacentThreadId,
+  resolveCodexMicroThreadLightState,
   resolveSidebarV2Status,
   shouldNavigateAfterProjectRemoval,
   sortThreadsForSidebarV2,
@@ -717,6 +731,7 @@ function latestTurnDiff(
 export default function SidebarV2() {
   const projects = useProjects();
   const threads = useThreadShells();
+  const { configuration: codexMicroConfiguration, setOperationalAgentKeyLights } = useCodexMicro();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -745,8 +760,15 @@ export default function SidebarV2() {
     strict: false,
     select: (params) => resolveThreadRouteTarget(params),
   });
-  const routeThreadRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
+  const routeDraftThread = useComposerDraftStore((store) =>
+    routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
+  );
+  const routeThreadRef = useMemo(
+    () => resolveActiveThreadRouteRef(routeTarget, routeDraftThread),
+    [routeDraftThread, routeTarget],
+  );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
+  const threadLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const routeTargetRef = useRef(routeTarget);
   routeTargetRef.current = routeTarget;
   // Post-settle navigation validates against the CURRENT route, not the one
@@ -997,6 +1019,58 @@ export default function SidebarV2() {
         scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
       ),
     [orderedThreads],
+  );
+  const codexMicroThreads = useMemo(
+    () => [...activeThreads, ...settledThreads],
+    [activeThreads, settledThreads],
+  );
+  const recentCodexMicroThreadKeys = useMemo(
+    () =>
+      codexMicroThreads
+        .toSorted(
+          (left, right) =>
+            firstValidTimestampMs(right.latestUserMessageAt, right.updatedAt) -
+            firstValidTimestampMs(left.latestUserMessageAt, left.updatedAt),
+        )
+        .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+    [codexMicroThreads],
+  );
+  const codexMicroThreadByKey = useMemo(
+    () =>
+      new Map(
+        codexMicroThreads.map(
+          (thread) =>
+            [scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)), thread] as const,
+        ),
+      ),
+    [codexMicroThreads],
+  );
+  const codexMicroThreadLightStates = useMemo(() => {
+    const states = new Map<string, CodexMicroThreadAgentLightState>();
+    for (const [threadKey, thread] of codexMicroThreadByKey) {
+      const lastVisitedAt = threadLastVisitedAtById[threadKey];
+      states.set(threadKey, resolveCodexMicroThreadLightState(thread, lastVisitedAt));
+    }
+    return states;
+  }, [codexMicroThreadByKey, threadLastVisitedAtById]);
+  const codexMicroAgentLightBoard = useMemo(
+    () =>
+      resolveCodexMicroAgentLightBoard({
+        mode: codexMicroConfiguration.agentKeyMode,
+        priorityThreadKeys: orderedThreadKeys,
+        recentThreadKeys: recentCodexMicroThreadKeys,
+        actionByAgentKey: codexMicroConfiguration.actionByControl,
+        threadStateByKey: codexMicroThreadLightStates,
+        focusedThreadKey: routeThreadKey,
+      }),
+    [
+      codexMicroConfiguration.actionByControl,
+      codexMicroConfiguration.agentKeyMode,
+      codexMicroThreadLightStates,
+      orderedThreadKeys,
+      recentCodexMicroThreadKeys,
+      routeThreadKey,
+    ],
   );
   // Rows call back into the click handler without carrying the ordered list as
   // a prop — a fresh array identity per shell update would defeat every row's
@@ -1409,6 +1483,54 @@ export default function SidebarV2() {
       ? selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef).terminalOpen
       : false,
   );
+  const navigateToThreadKey = useCallback(
+    (targetThreadKey: string | null): boolean => {
+      if (!targetThreadKey) return false;
+      const targetThread = codexMicroThreadByKey.get(targetThreadKey);
+      if (!targetThread) return false;
+      navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+      return true;
+    },
+    [codexMicroThreadByKey, navigateToThread],
+  );
+  const runCodexMicroThreadAction = useCallback<CodexMicroActionHandler>(
+    (actionId) => {
+      if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
+      const navigation = resolveCodexMicroThreadNavigation(actionId);
+      if (!navigation) return false;
+      if (navigation.kind === "jump") {
+        const agentThreadKeys = selectCodexMicroAgentThreadKeys(
+          codexMicroConfiguration.agentKeyMode,
+          {
+            recent: recentCodexMicroThreadKeys,
+            priority: orderedThreadKeys,
+          },
+        );
+        return navigateToThreadKey(agentThreadKeys[navigation.index] ?? null);
+      }
+      return navigateToThreadKey(
+        resolveAdjacentThreadId({
+          threadIds: orderedThreadKeys,
+          currentThreadId: routeThreadKey,
+          direction: navigation.direction,
+        }),
+      );
+    },
+    [
+      codexMicroConfiguration.agentKeyMode,
+      navigateToThreadKey,
+      orderedThreadKeys,
+      recentCodexMicroThreadKeys,
+      routeThreadKey,
+    ],
+  );
+  useEffect(
+    () => subscribeCodexMicroAction(runCodexMicroThreadAction),
+    [runCodexMicroThreadAction],
+  );
+  useEffect(() => {
+    setOperationalAgentKeyLights(codexMicroAgentLightBoard);
+  }, [codexMicroAgentLightBoard, setOperationalAgentKeyLights]);
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return;
@@ -1420,40 +1542,26 @@ export default function SidebarV2() {
           modelPickerOpen: isModelPickerOpen(),
         },
       });
-      const navigateToThreadKey = (targetThreadKey: string | null) => {
-        if (!targetThreadKey) return false;
-        const targetThread = threadByKey.get(targetThreadKey);
-        if (!targetThread) return false;
+      const traversalDirection = threadTraversalDirectionFromCommand(command);
+      const jumpIndex = threadJumpIndexFromCommand(command ?? "");
+      let targetThreadKey: string | null = null;
+      if (traversalDirection !== null) {
+        targetThreadKey = resolveAdjacentThreadId({
+          threadIds: orderedThreadKeys,
+          currentThreadId: routeThreadKey,
+          direction: traversalDirection,
+        });
+      } else if (jumpIndex !== null) {
+        targetThreadKey = orderedThreadKeys[jumpIndex] ?? null;
+      }
+      if (navigateToThreadKey(targetThreadKey)) {
         event.preventDefault();
         event.stopPropagation();
-        navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
-        return true;
-      };
-      const traversalDirection = threadTraversalDirectionFromCommand(command);
-      if (traversalDirection !== null) {
-        navigateToThreadKey(
-          resolveAdjacentThreadId({
-            threadIds: orderedThreadKeys,
-            currentThreadId: routeThreadKey,
-            direction: traversalDirection,
-          }),
-        );
-        return;
       }
-      const jumpIndex = threadJumpIndexFromCommand(command ?? "");
-      if (jumpIndex === null) return;
-      navigateToThreadKey(orderedThreadKeys[jumpIndex] ?? null);
     };
     window.addEventListener("keydown", onWindowKeyDown);
     return () => window.removeEventListener("keydown", onWindowKeyDown);
-  }, [
-    keybindings,
-    navigateToThread,
-    orderedThreadKeys,
-    routeTerminalOpen,
-    routeThreadKey,
-    threadByKey,
-  ]);
+  }, [keybindings, navigateToThreadKey, orderedThreadKeys, routeTerminalOpen, routeThreadKey]);
 
   // Same predicate as v1: hints show only while the held modifiers exactly
   // match a thread-jump binding. Adding Shift (screenshots) or Alt no

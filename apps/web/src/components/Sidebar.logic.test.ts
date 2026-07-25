@@ -17,6 +17,8 @@ import {
   resolveSidebarNewThreadSeedContext,
   resolveSidebarNewThreadEnvMode,
   resolveSidebarStageBadgeLabel,
+  resolveCodexMicroThreadLightState,
+  resolveThreadActivityState,
   resolveThreadRowClassName,
   resolveSidebarV2Status,
   resolveThreadStatusPill,
@@ -26,6 +28,7 @@ import {
   sortProjectsForSidebar,
   sortScopedProjectsForSidebar,
   THREAD_JUMP_HINT_SHOW_DELAY_MS,
+  updateFocusedThreadVisitSnapshot,
 } from "./Sidebar.logic";
 import {
   EnvironmentId,
@@ -239,6 +242,274 @@ describe("hasUnseenCompletion", () => {
         session: null,
       }),
     ).toBe(false);
+  });
+});
+
+describe("resolveThreadActivityState", () => {
+  const session = {
+    threadId: ThreadId.make("thread-1"),
+    status: "ready" as const,
+    providerName: "Codex",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    runtimeMode: DEFAULT_RUNTIME_MODE,
+    activeTurnId: null,
+    lastError: null,
+    updatedAt: "2026-03-09T10:05:00.000Z",
+  };
+
+  const baseThread = {
+    hasActionableProposedPlan: false,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    interactionMode: "default" as const,
+    latestTurn: null,
+    lastVisitedAt: undefined,
+    session,
+  };
+
+  it("applies the shared activity precedence", () => {
+    expect(
+      resolveThreadActivityState({
+        ...baseThread,
+        hasPendingApprovals: true,
+        hasPendingUserInput: true,
+        session: { ...session, status: "running" },
+      }),
+    ).toBe("approval");
+    expect(
+      resolveThreadActivityState({
+        ...baseThread,
+        hasPendingUserInput: true,
+        session: { ...session, status: "running" },
+      }),
+    ).toBe("input");
+    expect(
+      resolveThreadActivityState({
+        ...baseThread,
+        interactionMode: "plan",
+        hasActionableProposedPlan: true,
+        latestTurn: makeLatestTurn(),
+        lastVisitedAt: "2026-03-09T10:04:00.000Z",
+        session: { ...session, status: "error", lastError: "boom" },
+      }),
+    ).toBe("failed");
+    expect(
+      resolveThreadActivityState({
+        ...baseThread,
+        interactionMode: "plan",
+        hasActionableProposedPlan: true,
+        latestTurn: makeLatestTurn(),
+        lastVisitedAt: "2026-03-09T10:04:00.000Z",
+      }),
+    ).toBe("plan-ready");
+    expect(resolveThreadActivityState({ ...baseThread, session: null })).toBe("ready");
+  });
+
+  it("resolves completed state independently of unread markers", () => {
+    const completedThread = { ...baseThread, latestTurn: makeLatestTurn() };
+
+    expect(resolveThreadActivityState(completedThread)).toBe("completed");
+    expect(
+      resolveThreadActivityState({
+        ...completedThread,
+        lastVisitedAt: "2026-03-09T10:06:00.000Z",
+      }),
+    ).toBe("completed");
+    expect(resolveThreadActivityState(baseThread)).toBe("completed");
+  });
+
+  it("treats both running and starting sessions as working", () => {
+    expect(
+      resolveThreadActivityState({
+        ...baseThread,
+        session: { ...session, status: "running" },
+      }),
+    ).toBe("working");
+    expect(
+      resolveThreadActivityState({
+        ...baseThread,
+        session: { ...session, status: "starting" },
+      }),
+    ).toBe("working");
+  });
+});
+
+describe("resolveCodexMicroThreadLightState", () => {
+  const session = {
+    threadId: ThreadId.make("thread-1"),
+    status: "ready" as const,
+    providerName: "Codex",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    runtimeMode: DEFAULT_RUNTIME_MODE,
+    activeTurnId: null,
+    lastError: null,
+    updatedAt: "2026-03-09T10:05:00.000Z",
+  };
+  const baseThread = {
+    hasActionableProposedPlan: false,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    interactionMode: "default" as const,
+    latestTurn: makeLatestTurn(),
+    lastVisitedAt: undefined,
+    session,
+  };
+
+  it("shows new completions until their terminal event is acknowledged", () => {
+    expect(resolveCodexMicroThreadLightState(baseThread, "2026-03-09T10:04:00.000Z")).toBe(
+      "completed",
+    );
+    expect(resolveCodexMicroThreadLightState(baseThread, "2026-03-09T10:05:00.000Z")).toBe("ready");
+    expect(resolveCodexMicroThreadLightState(baseThread, "2026-03-09T10:06:00.000Z")).toBe("ready");
+    expect(resolveCodexMicroThreadLightState(baseThread, undefined)).toBe("ready");
+  });
+
+  it("uses narrow session-only completion and error timestamps", () => {
+    const sessionOnly = { ...baseThread, latestTurn: null };
+    expect(resolveCodexMicroThreadLightState(sessionOnly, "2026-03-09T10:04:00.000Z")).toBe(
+      "completed",
+    );
+
+    const failed = {
+      ...sessionOnly,
+      session: { ...session, status: "error" as const, lastError: "boom" },
+    };
+    expect(resolveCodexMicroThreadLightState(failed, "2026-03-09T10:04:00.000Z")).toBe("failed");
+    expect(resolveCodexMicroThreadLightState(failed, "2026-03-09T10:05:00.000Z")).toBe("failed");
+  });
+
+  it("falls back to ready for malformed terminal timestamps", () => {
+    expect(
+      resolveCodexMicroThreadLightState(
+        { ...baseThread, latestTurn: makeLatestTurn({ completedAt: "invalid" }) },
+        "2026-03-09T10:04:00.000Z",
+      ),
+    ).toBe("ready");
+  });
+
+  it("preserves approval, question, working, and actionable plan precedence", () => {
+    expect(
+      resolveCodexMicroThreadLightState(
+        { ...baseThread, hasPendingApprovals: true, hasPendingUserInput: true },
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe("approval");
+    expect(
+      resolveCodexMicroThreadLightState(
+        { ...baseThread, hasPendingUserInput: true },
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe("input");
+    expect(
+      resolveCodexMicroThreadLightState(
+        { ...baseThread, session: { ...session, status: "running" as const } },
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe("working");
+    expect(
+      resolveCodexMicroThreadLightState(
+        {
+          ...baseThread,
+          interactionMode: "plan",
+          hasActionableProposedPlan: true,
+        },
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe("plan-ready");
+  });
+});
+
+describe("updateFocusedThreadVisitSnapshot", () => {
+  it("adopts the first persisted visit marker when none existed at route entry", () => {
+    const entered = updateFocusedThreadVisitSnapshot(
+      { threadKey: null, lastVisitedAt: undefined },
+      "environment-local:thread-1",
+      undefined,
+    );
+    const established = updateFocusedThreadVisitSnapshot(
+      entered,
+      "environment-local:thread-1",
+      "2026-03-09T10:04:00.000Z",
+    );
+
+    expect(established).toEqual({
+      threadKey: "environment-local:thread-1",
+      lastVisitedAt: "2026-03-09T10:04:00.000Z",
+    });
+    expect(
+      updateFocusedThreadVisitSnapshot(
+        established,
+        "environment-local:thread-1",
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe(established);
+  });
+
+  it("keeps a new completion lit while focused and clears it after leaving", () => {
+    const entered = updateFocusedThreadVisitSnapshot(
+      { threadKey: null, lastVisitedAt: undefined },
+      "environment-local:thread-1",
+      undefined,
+    );
+    const established = updateFocusedThreadVisitSnapshot(
+      entered,
+      "environment-local:thread-1",
+      "2026-03-09T10:04:00.000Z",
+    );
+    const completedThread = {
+      hasActionableProposedPlan: false,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      interactionMode: "default" as const,
+      latestTurn: makeLatestTurn(),
+      lastVisitedAt: undefined,
+      session: null,
+    };
+
+    expect(resolveCodexMicroThreadLightState(completedThread, established.lastVisitedAt)).toBe(
+      "completed",
+    );
+    expect(
+      updateFocusedThreadVisitSnapshot(
+        established,
+        "environment-local:thread-1",
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe(established);
+    expect(resolveCodexMicroThreadLightState(completedThread, "2026-03-09T10:06:00.000Z")).toBe(
+      "ready",
+    );
+  });
+
+  it("freezes the entry visit marker until focus moves away", () => {
+    const initial = { threadKey: null, lastVisitedAt: undefined };
+    const entered = updateFocusedThreadVisitSnapshot(
+      initial,
+      "environment-local:thread-1",
+      "2026-03-09T10:04:00.000Z",
+    );
+
+    expect(
+      updateFocusedThreadVisitSnapshot(
+        entered,
+        "environment-local:thread-1",
+        "2026-03-09T10:06:00.000Z",
+      ),
+    ).toBe(entered);
+    expect(
+      updateFocusedThreadVisitSnapshot(
+        entered,
+        "environment-local:thread-2",
+        "2026-03-09T10:07:00.000Z",
+      ),
+    ).toEqual({
+      threadKey: "environment-local:thread-2",
+      lastVisitedAt: "2026-03-09T10:07:00.000Z",
+    });
+    expect(updateFocusedThreadVisitSnapshot(entered, null, undefined)).toEqual({
+      threadKey: null,
+      lastVisitedAt: undefined,
+    });
   });
 });
 

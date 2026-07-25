@@ -27,6 +27,11 @@ export interface AgentAwarenessState {
   readonly deepLink: string;
 }
 
+export type ThreadAwarenessInput = Pick<
+  OrchestrationThreadShell,
+  "session" | "latestTurn" | "hasPendingApprovals" | "hasPendingUserInput"
+>;
+
 export interface ProjectThreadAwarenessInput {
   readonly environmentId: EnvironmentId;
   readonly project: Pick<OrchestrationProjectShell, "title">;
@@ -74,8 +79,8 @@ export function projectThreadAwareness(
   };
 }
 
-function resolveThreadAwarenessPhase(
-  thread: ProjectThreadAwarenessInput["thread"],
+export function resolveThreadAwarenessPhase(
+  thread: ThreadAwarenessInput,
 ): AgentAwarenessPhase | null {
   if (thread.hasPendingApprovals) {
     return "waiting_for_approval";

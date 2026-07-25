@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { ContextMenuItem } from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
+import { resolveThreadAwarenessPhase } from "@t3tools/shared/agentAwareness";
 import {
   getThreadSortTimestamp,
   sortThreads,
@@ -12,6 +13,7 @@ import type { ThreadRouteTarget } from "../threadRoutes";
 import { cn } from "../lib/utils";
 import { isLatestTurnSettled } from "../session-logic";
 import { resolveServerBackedAppStageLabel } from "../branding.logic";
+import type { CodexMicroThreadAgentLightState } from "../codex-micro/agentLightCatalog";
 
 export const THREAD_SELECTION_SAFE_SELECTOR = "[data-thread-item], [data-thread-selection-safe]";
 export const THREAD_JUMP_HINT_SHOW_DELAY_MS = 100;
@@ -443,6 +445,119 @@ export function resolveThreadRowClassName(input: {
   );
 }
 
+export type ThreadActivityState = CodexMicroThreadAgentLightState;
+
+export function resolveThreadActivityState(thread: ThreadStatusInput): ThreadActivityState {
+  const awarenessPhase = resolveThreadAwarenessPhase(thread);
+
+  switch (awarenessPhase) {
+    case "waiting_for_approval":
+      return "approval";
+    case "waiting_for_input":
+      return "input";
+    case "starting":
+    case "running":
+      return "working";
+    case "failed":
+      return "failed";
+    case "completed":
+      if (
+        thread.interactionMode === "plan" &&
+        isLatestTurnSettled(thread.latestTurn, thread.session) &&
+        thread.hasActionableProposedPlan
+      ) {
+        return "plan-ready";
+      }
+      return "completed";
+    case "stale":
+    case null:
+      return "ready";
+  }
+}
+
+function terminalThreadEventAt(
+  thread: ThreadStatusInput,
+  state: "failed" | "completed",
+): string | undefined {
+  if (state === "failed") {
+    if (thread.session?.status === "error") return thread.session.updatedAt;
+    if (thread.latestTurn?.state === "error") return thread.latestTurn.completedAt ?? undefined;
+    return undefined;
+  }
+
+  if (thread.latestTurn?.completedAt) return thread.latestTurn.completedAt;
+  if (
+    thread.latestTurn === null &&
+    (thread.session?.status === "ready" || thread.session?.status === "idle")
+  ) {
+    return thread.session.updatedAt;
+  }
+  return undefined;
+}
+
+export function isThreadEventUnacknowledged(
+  eventAt: string | undefined,
+  lastVisitedAt: string | undefined,
+): boolean {
+  if (!eventAt || !lastVisitedAt) return false;
+  const eventTimestamp = Date.parse(eventAt);
+  if (Number.isNaN(eventTimestamp)) return false;
+  const visitTimestamp = Date.parse(lastVisitedAt);
+  return Number.isNaN(visitTimestamp) || eventTimestamp > visitTimestamp;
+}
+
+export function resolveCodexMicroThreadLightState(
+  thread: ThreadStatusInput,
+  lastVisitedAt: string | undefined,
+): ThreadActivityState {
+  const state = resolveThreadActivityState(thread);
+  if (state !== "completed") return state;
+  return isThreadEventUnacknowledged(terminalThreadEventAt(thread, state), lastVisitedAt)
+    ? state
+    : "ready";
+}
+
+export interface FocusedThreadVisitSnapshot {
+  readonly threadKey: string | null;
+  readonly lastVisitedAt: string | undefined;
+}
+
+export function updateFocusedThreadVisitSnapshot(
+  current: FocusedThreadVisitSnapshot,
+  threadKey: string | null,
+  liveLastVisitedAt: string | undefined,
+): FocusedThreadVisitSnapshot {
+  if (current.threadKey !== threadKey) {
+    return {
+      threadKey,
+      lastVisitedAt: threadKey ? liveLastVisitedAt : undefined,
+    };
+  }
+  if (threadKey && current.lastVisitedAt === undefined && liveLastVisitedAt !== undefined) {
+    return { threadKey, lastVisitedAt: liveLastVisitedAt };
+  }
+  return current;
+}
+
+export function useFocusedThreadVisitSnapshot(
+  threadKey: string | null,
+  liveLastVisitedAt: string | undefined,
+): string | undefined {
+  const [snapshot, setSnapshot] = React.useState<FocusedThreadVisitSnapshot>(() => ({
+    threadKey,
+    lastVisitedAt: threadKey ? liveLastVisitedAt : undefined,
+  }));
+  const currentSnapshot = updateFocusedThreadVisitSnapshot(snapshot, threadKey, liveLastVisitedAt);
+
+  React.useEffect(() => {
+    setSnapshot((current) =>
+      updateFocusedThreadVisitSnapshot(current, threadKey, liveLastVisitedAt),
+    );
+  }, [liveLastVisitedAt, threadKey]);
+
+  return currentSnapshot.lastVisitedAt;
+}
+
 // ── Sidebar v2 status model ─────────────────────────────────────────
 // Five visual states, three colors: color is reserved for "act now"
 // (approval), "in motion" (working), and "broken" (failed). Ready is the
@@ -512,67 +627,47 @@ export function resolveThreadStatusPill(input: {
   thread: ThreadStatusInput;
 }): ThreadStatusPill | null {
   const { thread } = input;
-
-  if (thread.hasPendingApprovals) {
-    return {
-      label: "Pending Approval",
-      colorClass: "text-amber-600 dark:text-amber-300/90",
-      dotClass: "bg-amber-500 dark:bg-amber-300/90",
-      pulse: false,
-    };
+  switch (resolveThreadActivityState(thread)) {
+    case "approval":
+      return {
+        label: "Pending Approval",
+        colorClass: "text-amber-600 dark:text-amber-300/90",
+        dotClass: "bg-amber-500 dark:bg-amber-300/90",
+        pulse: false,
+      };
+    case "input":
+      return {
+        label: "Awaiting Input",
+        colorClass: "text-indigo-600 dark:text-indigo-300/90",
+        dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
+        pulse: false,
+      };
+    case "working":
+      return {
+        label: thread.session?.status === "starting" ? "Connecting" : "Working",
+        colorClass: "text-sky-600 dark:text-sky-300/80",
+        dotClass: "bg-sky-500 dark:bg-sky-300/80",
+        pulse: true,
+      };
+    case "plan-ready":
+      return {
+        label: "Plan Ready",
+        colorClass: "text-violet-600 dark:text-violet-300/90",
+        dotClass: "bg-violet-500 dark:bg-violet-300/90",
+        pulse: false,
+      };
+    case "completed":
+      if (!hasUnseenCompletion(thread)) return null;
+      return {
+        label: "Completed",
+        colorClass: "text-emerald-600 dark:text-emerald-300/90",
+        dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
+        pulse: false,
+      };
+    case "failed":
+    case "ready":
+      return null;
   }
-
-  if (thread.hasPendingUserInput) {
-    return {
-      label: "Awaiting Input",
-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
-      pulse: false,
-    };
-  }
-
-  if (thread.session?.status === "running") {
-    return {
-      label: "Working",
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      pulse: true,
-    };
-  }
-
-  if (thread.session?.status === "starting") {
-    return {
-      label: "Connecting",
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      pulse: true,
-    };
-  }
-
-  const hasPlanReadyPrompt =
-    !thread.hasPendingUserInput &&
-    thread.interactionMode === "plan" &&
-    isLatestTurnSettled(thread.latestTurn, thread.session) &&
-    thread.hasActionableProposedPlan;
-  if (hasPlanReadyPrompt) {
-    return {
-      label: "Plan Ready",
-      colorClass: "text-violet-600 dark:text-violet-300/90",
-      dotClass: "bg-violet-500 dark:bg-violet-300/90",
-      pulse: false,
-    };
-  }
-
-  if (hasUnseenCompletion(thread)) {
-    return {
-      label: "Completed",
-      colorClass: "text-emerald-600 dark:text-emerald-300/90",
-      dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
-      pulse: false,
-    };
-  }
-
-  return null;
 }
 
 export function resolveProjectStatusIndicator(

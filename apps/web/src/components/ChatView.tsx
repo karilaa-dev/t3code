@@ -65,6 +65,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/unstable/reactivity";
+import { subscribeCodexMicroAction } from "../codex-micro/actionBus";
 import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { useDiffPanelStore } from "../diffPanelStore";
@@ -2381,16 +2382,13 @@ function ChatViewContent(props: ChatViewProps) {
     () => shortcutLabelForCommand(keybindings, "terminal.close", terminalShortcutLabelOptions),
     [keybindings, terminalShortcutLabelOptions],
   );
-  const onToggleDiff = useCallback(() => {
-    if (!isServerThread) {
-      return;
-    }
+  const onToggleDiff = useCallback((): boolean => {
+    if (!isServerThread || !activeThreadRef) return false;
     if (!diffOpen) {
       onDiffPanelOpen?.();
     }
-    if (activeThreadRef) {
-      useRightPanelStore.getState().toggle(activeThreadRef, "diff");
-    }
+    useRightPanelStore.getState().toggle(activeThreadRef, "diff");
+    return true;
   }, [activeThreadRef, diffOpen, isServerThread, onDiffPanelOpen]);
 
   const envLocked = Boolean(
@@ -2462,9 +2460,16 @@ function ChatViewContent(props: ChatViewProps) {
     [draftId, routeThreadKey, routeThreadRef, serverThread],
   );
 
-  const focusComposer = useCallback(() => {
-    composerRef.current?.focusAtEnd();
-  }, [composerRef]);
+  const focusComposer = useCallback((): boolean => {
+    if (!activeThreadId || !composerRef.current) return false;
+    composerRef.current.focusAtEnd();
+    return true;
+  }, [activeThreadId, composerRef]);
+  const toggleModelPicker = useCallback((): boolean => {
+    if (!activeThreadId || !composerRef.current) return false;
+    composerRef.current.toggleModelPicker();
+    return true;
+  }, [activeThreadId, composerRef]);
   const scheduleComposerFocus = useCallback(() => {
     window.requestAnimationFrame(() => {
       focusComposer();
@@ -2483,17 +2488,13 @@ function ChatViewContent(props: ChatViewProps) {
     },
     [activeThreadRef, storeSetTerminalOpen],
   );
-  const toggleTerminalVisibility = useCallback(() => {
-    if (!activeThreadRef) return;
+  const toggleTerminalVisibility = useCallback((): boolean => {
+    if (!activeThreadRef) return false;
     const nextOpen = !terminalUiState.terminalOpen;
     if (nextOpen && terminalUiState.terminalIds.length === 0) {
-      if (!activeThreadId || !activeProject) {
-        return;
-      }
+      if (!activeThreadId || !activeProject) return false;
       const cwdForOpen = gitCwd ?? activeProject.workspaceRoot;
-      if (!cwdForOpen) {
-        return;
-      }
+      if (!cwdForOpen) return false;
       const terminalId = nextTerminalId([...activeKnownTerminalIds, ...panelTerminalIds]);
       storeEnsureTerminal(activeThreadRef, terminalId, { open: true });
       void openTerminal({
@@ -2509,9 +2510,10 @@ function ChatViewContent(props: ChatViewProps) {
           }),
         },
       });
-      return;
+      return true;
     }
     setTerminalOpen(nextOpen);
+    return true;
   }, [
     activeKnownTerminalIds,
     activeProject,
@@ -2571,14 +2573,10 @@ function ChatViewContent(props: ChatViewProps) {
       storeSplitTerminalVertical,
     ],
   );
-  const createNewTerminal = useCallback(() => {
-    if (!activeThreadRef || !activeThreadId || !activeProject) {
-      return;
-    }
+  const createNewTerminal = useCallback((): boolean => {
+    if (!activeThreadRef || !activeThreadId || !activeProject) return false;
     const cwdForOpen = gitCwd ?? activeProject.workspaceRoot;
-    if (!cwdForOpen) {
-      return;
-    }
+    if (!cwdForOpen) return false;
     const terminalId = nextTerminalId(activeKnownTerminalIds);
     storeNewTerminal(activeThreadRef, terminalId);
     setTerminalFocusRequestId((value) => value + 1);
@@ -2595,6 +2593,7 @@ function ChatViewContent(props: ChatViewProps) {
         }),
       },
     });
+    return true;
   }, [
     activeProject,
     activeKnownTerminalIds,
@@ -2936,9 +2935,11 @@ function ChatViewContent(props: ChatViewProps) {
       setDraftThreadContext,
     ],
   );
-  const toggleInteractionMode = useCallback(() => {
+  const toggleInteractionMode = useCallback((): boolean => {
+    if (!activeThreadId) return false;
     handleInteractionModeChange(interactionMode === "plan" ? "default" : "plan");
-  }, [handleInteractionModeChange, interactionMode]);
+    return true;
+  }, [activeThreadId, handleInteractionModeChange, interactionMode]);
   const dismissPlanSidebarForCurrentTurn = useCallback(() => {
     planSidebarDismissedForTurnRef.current =
       activePlan?.turnId ?? sidebarProposedPlan?.turnId ?? "__dismissed__";
@@ -3128,17 +3129,18 @@ function ChatViewContent(props: ChatViewProps) {
     },
     [activeThreadRef, diffOpen, dismissPlanSidebarForCurrentTurn, onDiffPanelOpen, planSidebarOpen],
   );
-  const toggleRightPanel = useCallback(() => {
-    if (!activeThreadRef) return;
+  const toggleRightPanel = useCallback((): boolean => {
+    if (!activeThreadRef) return false;
     if (rightPanelOpen) {
       if (planSidebarOpen) {
         closePlanSidebar();
       } else {
         closePreviewPanel();
       }
-      return;
+      return true;
     }
     useRightPanelStore.getState().toggleVisibility(activeThreadRef);
+    return true;
   }, [activeThreadRef, closePlanSidebar, closePreviewPanel, planSidebarOpen, rightPanelOpen]);
   const toggleRightPanelMaximized = useCallback(() => {
     if (!canMaximizeRightPanel) return;
@@ -3453,6 +3455,18 @@ function ChatViewContent(props: ChatViewProps) {
     setShowScrollToBottom(false);
     void legendListRef.current?.scrollToEnd?.({ animated });
   }, []);
+  const scrollConversation = useCallback(
+    (direction: "up" | "down"): boolean => {
+      const list = legendListRef.current;
+      if (!list) return false;
+      cancelTimelineLiveFollowForUserNavigation();
+      const currentOffset = list.getState().scroll;
+      const nextOffset = Math.max(0, currentOffset + (direction === "down" ? 320 : -320));
+      void list.scrollToOffset({ offset: nextOffset, animated: true });
+      return true;
+    },
+    [cancelTimelineLiveFollowForUserNavigation],
+  );
   useEffect(() => {
     let removeListeners: (() => void) | null = null;
     const frame = requestAnimationFrame(() => {
@@ -4158,7 +4172,7 @@ function ChatViewContent(props: ChatViewProps) {
       if (command === "modelPicker.toggle") {
         event.preventDefault();
         event.stopPropagation();
-        composerRef.current?.toggleModelPicker();
+        toggleModelPicker();
         return;
       }
 
@@ -4188,6 +4202,7 @@ function ChatViewContent(props: ChatViewProps) {
     splitPanelTerminal,
     keybindings,
     onToggleDiff,
+    toggleModelPicker,
     toggleRightPanel,
     toggleTerminalVisibility,
     composerRef,
@@ -4686,6 +4701,79 @@ function ChatViewContent(props: ChatViewProps) {
       return result;
     },
     [activeThreadId, environmentId, respondToThreadApproval, setThreadError],
+  );
+
+  const respondToCurrentApproval = useCallback(
+    (decision: ProviderApprovalDecision): boolean => {
+      if (
+        !activePendingApproval ||
+        respondingRequestIds.includes(activePendingApproval.requestId)
+      ) {
+        return false;
+      }
+      void onRespondToApproval(activePendingApproval.requestId, decision);
+      return true;
+    },
+    [activePendingApproval, onRespondToApproval, respondingRequestIds],
+  );
+
+  useEffect(
+    () =>
+      subscribeCodexMicroAction((actionId) => {
+        if (isCommandPaletteOpen()) return false;
+        switch (actionId) {
+          case "focus-composer":
+            return focusComposer();
+          case "toggle-model-picker":
+            return toggleModelPicker();
+          case "composer-previous-option":
+            return composerRef.current?.nudgeComposerOption("previous") ?? false;
+          case "composer-next-option":
+            return composerRef.current?.nudgeComposerOption("next") ?? false;
+          case "composer-select-option":
+            return composerRef.current?.selectComposerOption() ?? false;
+          case "reasoning-decrease":
+            return composerRef.current?.cycleReasoningEffort("decrease") ?? false;
+          case "reasoning-increase":
+            return composerRef.current?.cycleReasoningEffort("increase") ?? false;
+          case "conversation-scroll-up":
+            return scrollConversation("up");
+          case "conversation-scroll-down":
+            return scrollConversation("down");
+          case "conversation-scroll-end":
+            scrollToEnd(true);
+            return true;
+          case "toggle-terminal":
+            return toggleTerminalVisibility();
+          case "new-terminal":
+            return createNewTerminal();
+          case "toggle-right-panel":
+            return toggleRightPanel();
+          case "toggle-diff":
+            return onToggleDiff();
+          case "toggle-plan-mode":
+            return toggleInteractionMode();
+          case "approve-current-action":
+            return respondToCurrentApproval("accept");
+          case "reject-current-action":
+            return respondToCurrentApproval("decline");
+          default:
+            return false;
+        }
+      }),
+    [
+      composerRef,
+      createNewTerminal,
+      focusComposer,
+      onToggleDiff,
+      respondToCurrentApproval,
+      scrollConversation,
+      scrollToEnd,
+      toggleInteractionMode,
+      toggleModelPicker,
+      toggleRightPanel,
+      toggleTerminalVisibility,
+    ],
   );
 
   const onRespondToUserInput = useCallback(

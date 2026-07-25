@@ -133,7 +133,7 @@ export type CodexMicroParsedMessage =
   | { readonly kind: "event"; readonly event: CodexMicroRpcEvent; readonly raw: unknown }
   | { readonly kind: "unknown"; readonly raw: unknown; readonly reason: string };
 
-export type CodexMicroLightEffect = 0 | 1 | 4 | 6;
+export type CodexMicroLightEffect = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface CodexMicroLightUpdate {
   readonly id: 0 | 1 | 2 | 3 | 4 | 5;
@@ -143,6 +143,19 @@ export interface CodexMicroLightUpdate {
   readonly s?: number;
   readonly sk?: number;
   readonly sa?: number;
+}
+
+export interface CodexMicroRgbZone {
+  readonly e: CodexMicroLightEffect;
+  readonly b: number;
+  readonly s: number;
+  readonly m: 0;
+  readonly c: number;
+}
+
+export interface CodexMicroRgbConfig {
+  readonly keys: CodexMicroRgbZone;
+  readonly ambient: CodexMicroRgbZone;
 }
 
 export interface CodexMicroDeviceStatus {

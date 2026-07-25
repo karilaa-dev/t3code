@@ -6,53 +6,103 @@ import {
   ArrowUpIcon,
   BatteryChargingIcon,
   BotIcon,
+  BrainCircuitIcon,
+  BugIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleAlertIcon,
-  CircleDotIcon,
-  Code2Icon,
+  CirclePlusIcon,
+  DownloadIcon,
+  FlaskConicalIcon,
+  FolderPlusIcon,
   GitBranchIcon,
+  GitCommitHorizontalIcon,
   GitCompareIcon,
   GitForkIcon,
+  GitMergeIcon,
+  GitPullRequestIcon,
+  Grid3X3Icon,
   LightbulbIcon,
   MicIcon,
   NavigationIcon,
+  PaintbrushIcon,
+  PartyPopperIcon,
+  PencilLineIcon,
+  PipetteIcon,
   PlayIcon,
   PowerIcon,
+  RocketIcon,
   RotateCwIcon,
   SearchIcon,
-  SettingsIcon,
-  SparklesIcon,
+  SendIcon,
   TerminalIcon,
+  TimerIcon,
+  Trash2Icon,
+  UploadIcon,
   UsbIcon,
+  WandSparklesIcon,
   XCircleIcon,
   ZapIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
-import { cn } from "../../lib/utils";
 import {
+  CODEX_MICRO_AGENT_LIGHT_CATALOG,
+  CODEX_MICRO_AGENT_LIGHT_PALETTE,
+  CODEX_MICRO_DEFAULT_AGENT_LIGHT_COLORS,
+  normalizeCodexMicroAgentLightColor,
+  type CodexMicroConfigurableAgentLightState,
+} from "../../codex-micro/agentLightCatalog";
+import {
+  CODEX_MICRO_ACTION_CATALOG,
   CODEX_MICRO_AGENT_KEYS,
   CODEX_MICRO_COMMAND_KEYS,
-  CODEX_MICRO_LED_PRESETS,
+  CODEX_MICRO_DEFAULT_CONFIGURATION,
+  CODEX_MICRO_DIRECTION_CONTROLS,
+  CODEX_MICRO_KEYCAP_CATALOG,
+  codexMicroCommandKeyHardwareLabel,
+  isCodexMicroAgentKeyMode,
+  isCodexMicroBottomButtonMode,
+  isCodexMicroKnobMode,
+  resolveCodexMicroKeycapDefaultAction,
+  type CodexMicroActionDefinition,
+  type CodexMicroActionId,
   type CodexMicroAgentKeyId,
-  type CodexMicroAgentSource,
-  type CodexMicroAutoDimMinutes,
+  type CodexMicroAgentKeyMode,
   type CodexMicroBottomButtonMode,
   type CodexMicroCommandKeyId,
-  type CodexMicroConnectionState,
+  type CodexMicroConfiguration,
   type CodexMicroControlId,
+  type CodexMicroKeycap,
+  type CodexMicroKeycapId,
+  type CodexMicroKnobMode,
+} from "../../codex-micro/configuration";
+import { cn } from "../../lib/utils";
+import {
+  CODEX_MICRO_LED_PRESETS,
+  codexMicroAutoDimLabel,
+  codexMicroLedEffectLabel,
+  codexMicroLedTargetLabel,
+  type CodexMicroAutoDimMinutes,
+  type CodexMicroConnectionState,
   type CodexMicroDiagnosticEntry,
-  type CodexMicroDialMode,
-  type CodexMicroDirection,
   type CodexMicroInputMonitoringState,
   type CodexMicroLedEffect,
+  type CodexMicroLedTarget,
   type CodexMicroLedPreset,
   type CodexMicroLedState,
   type CodexMicroProtocolState,
   type CodexMicroSettingsProps,
+  type CodexMicroZoneState,
 } from "./CodexMicroSettingsModel";
-import { SettingsPageContainer } from "./settingsLayout";
+import { OpenAI } from "../Icons";
+import { HsvHexColorPanel } from "./ProviderAccentColorPicker";
+import {
+  SettingResetButton,
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -78,64 +128,56 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
 const EMPTY_PRESSED_CONTROLS: ReadonlyArray<CodexMicroControlId> = [];
 const EMPTY_LED_STATES: ReadonlyArray<CodexMicroLedState> = [];
+const EMPTY_ZONE_STATE: CodexMicroZoneState = {
+  color: "#000000",
+  brightness: 0,
+  effect: "off",
+};
 const EMPTY_DIAGNOSTICS: ReadonlyArray<CodexMicroDiagnosticEntry> = [];
 
-const DEFAULT_KEYCAPS: Readonly<Record<CodexMicroCommandKeyId, string>> = {
-  "command-1": "fast",
-  "command-2": "approve",
-  "command-3": "reject",
-  "command-4": "fork",
-  "command-5": "voice",
-  "command-6": "apps",
-  "command-7": "codex",
-};
+interface ControlAssignmentDefinition {
+  readonly id: CodexMicroControlId;
+  readonly label: string;
+}
 
-const KEYCAPS = [
-  { id: "fast", label: "FAST", action: "Set fast mode" },
-  { id: "approve", label: "APPR", action: "Approve current action" },
-  { id: "reject", label: "REJ", action: "Reject current action" },
-  { id: "fork", label: "FORK", action: "Fork task" },
-  { id: "codex", label: "CODEX", action: "Open Codex actions" },
-  { id: "bug", label: "BUG", action: "Report an issue" },
-  { id: "terminal", label: "TERM", action: "Toggle terminal" },
-  { id: "download", label: "DWN", action: "Download artifact" },
-  { id: "new", label: "NEW", action: "Start a new task" },
-  { id: "navigate", label: "NAV", action: "Navigate" },
-  { id: "magic", label: "MAGIC", action: "Run a suggested action" },
-  { id: "diff", label: "DIFF", action: "Open changes" },
-  { id: "play", label: "PLAY", action: "Run project" },
-  { id: "git", label: "GIT", action: "Commit or push" },
-  { id: "branch", label: "BRCH", action: "Switch branch" },
-  { id: "merge", label: "MRG", action: "Merge branch" },
-  { id: "sparkles", label: "PARTY", action: "Celebrate completion" },
-  { id: "reasoning", label: "MIND+", action: "Increase reasoning" },
-  { id: "settings", label: "SETUP", action: "Open settings" },
-  { id: "voice", label: "VOICE", action: "Start voice input" },
-  { id: "apps", label: "APPS", action: "Open apps" },
-  { id: "yolo", label: "YOLO", action: "Run without confirmation" },
-  { id: "yeet", label: "YEET", action: "Commit and push" },
-] as const;
+type ControlActionChangeHandler = (
+  controlId: CodexMicroControlId,
+  actionId: CodexMicroActionId,
+) => void;
+type EditableControlGroup = "agent" | "joystick";
 
-const DEFAULT_DIRECTION_ACTIONS: Readonly<Record<CodexMicroDirection, string>> = {
-  up: "Toggle plan mode",
-  right: "Forward",
-  down: "Toggle sidebar",
-  left: "Back",
-};
+const AGENT_CONTROL_ASSIGNMENTS: ReadonlyArray<ControlAssignmentDefinition> =
+  CODEX_MICRO_AGENT_KEYS.map((id, index) => ({ id, label: `Agent Key ${index + 1}` }));
+const JOYSTICK_CONTROL_ASSIGNMENTS: ReadonlyArray<ControlAssignmentDefinition> = [
+  { id: "joystick-up", label: "Up" },
+  { id: "joystick-right", label: "Right" },
+  { id: "joystick-down", label: "Down" },
+  { id: "joystick-left", label: "Left" },
+];
 
-const DIRECTION_OPTIONS = [
-  "Toggle plan mode",
-  "Forward",
-  "Toggle sidebar",
-  "Back",
-  "Open command palette",
-  "Focus composer",
-  "Start new task",
-  "Run selected skill",
-] as const;
+const EDITABLE_CONTROL_GROUPS: ReadonlyArray<{
+  readonly id: EditableControlGroup;
+  readonly title: string;
+  readonly description: string;
+  readonly controls: ReadonlyArray<ControlAssignmentDefinition>;
+}> = [
+  {
+    id: "agent",
+    title: "Custom agent keys",
+    description: "Choose what each agent key triggers.",
+    controls: AGENT_CONTROL_ASSIGNMENTS,
+  },
+  {
+    id: "joystick",
+    title: "Analog stick",
+    description: "Choose what each direction triggers",
+    controls: JOYSTICK_CONTROL_ASSIGNMENTS,
+  },
+];
 
 function formatActionTime(value: string | number | Date | undefined): string {
   if (value === undefined) return "Waiting for input";
@@ -190,11 +232,41 @@ function inputMonitoringLabel(state: CodexMicroInputMonitoringState): {
   }
 }
 
-function keycapById(id: string) {
-  return KEYCAPS.find((keycap) => keycap.id === id) ?? KEYCAPS[0];
+function keycapById(id: CodexMicroKeycapId): CodexMicroKeycap | undefined {
+  return CODEX_MICRO_KEYCAP_CATALOG.find((keycap) => keycap.id === id);
 }
 
-function CodexMicroGridIcon({ className }: { readonly className?: string }) {
+function actionById(id: CodexMicroActionId): CodexMicroActionDefinition {
+  return (
+    CODEX_MICRO_ACTION_CATALOG.find((action) => action.id === id) ?? CODEX_MICRO_ACTION_CATALOG[0]
+  );
+}
+
+function agentKeyModeLabel(mode: CodexMicroAgentKeyMode): string {
+  switch (mode) {
+    case "recent-chats":
+      return "Most recent chats";
+    case "priority-chats":
+      return "Priority chats";
+    case "custom-assignments":
+      return "Custom assignments";
+  }
+}
+
+function knobModeLabel(mode: CodexMicroKnobMode): string {
+  switch (mode) {
+    case "reasoning-only":
+      return "Reasoning only";
+    case "conversation-scrolling":
+      return "Conversation scrolling";
+  }
+}
+
+function bottomButtonModeLabel(mode: CodexMicroBottomButtonMode): string {
+  return mode === "wide-voice" ? "Wide button" : "Separate buttons";
+}
+
+function CodexMicroGridIcon({ className }: { readonly className?: string }): ReactNode {
   return (
     <svg
       aria-hidden="true"
@@ -223,7 +295,13 @@ function CodexMicroGridIcon({ className }: { readonly className?: string }) {
   );
 }
 
-function KeycapGlyph({ id, className }: { readonly id: string; readonly className?: string }) {
+function KeycapGlyph({
+  id,
+  className,
+}: {
+  readonly id: CodexMicroKeycapId;
+  readonly className?: string;
+}): ReactNode {
   const iconClassName = cn("size-5", className);
   switch (id) {
     case "fast":
@@ -237,62 +315,337 @@ function KeycapGlyph({ id, className }: { readonly id: string; readonly classNam
     case "codex":
       return <BotIcon className={iconClassName} />;
     case "bug":
-      return <CircleAlertIcon className={iconClassName} />;
+      return <BugIcon className={iconClassName} />;
+    case "oai":
+      return <OpenAI className={iconClassName} />;
     case "terminal":
       return <TerminalIcon className={iconClassName} />;
+    case "download":
+      return <DownloadIcon className={iconClassName} />;
+    case "delete":
+      return <Trash2Icon className={iconClassName} />;
+    case "new":
+      return <CirclePlusIcon className={iconClassName} />;
     case "navigate":
       return <NavigationIcon className={iconClassName} />;
     case "magic":
-    case "sparkles":
-      return <SparklesIcon className={iconClassName} />;
+      return <WandSparklesIcon className={iconClassName} />;
     case "diff":
       return <GitCompareIcon className={iconClassName} />;
     case "play":
       return <PlayIcon className={iconClassName} />;
     case "git":
-      return <Code2Icon className={iconClassName} />;
+      return <GitCommitHorizontalIcon className={iconClassName} />;
+    case "draft":
+      return <PencilLineIcon className={iconClassName} />;
     case "branch":
-    case "merge":
       return <GitBranchIcon className={iconClassName} />;
+    case "merge":
+      return <GitMergeIcon className={iconClassName} />;
+    case "pull-request":
+      return <GitPullRequestIcon className={iconClassName} />;
+    case "paint":
+      return <PaintbrushIcon className={iconClassName} />;
+    case "lab":
+      return <FlaskConicalIcon className={iconClassName} />;
+    case "sparkles":
+      return <PartyPopperIcon className={iconClassName} />;
+    case "time":
+      return <TimerIcon className={iconClassName} />;
+    case "reasoning":
+    case "reasoning-decrease":
+      return <BrainCircuitIcon className={iconClassName} />;
+    case "empty-1":
+    case "empty-2":
+    case "empty-3":
+    case "empty-4":
+      return <span aria-hidden="true" className={cn(iconClassName, "rounded-full border")} />;
     case "settings":
-      return <SettingsIcon className={iconClassName} />;
+      return <Grid3X3Icon className={iconClassName} />;
+    case "folder":
+      return <FolderPlusIcon className={iconClassName} />;
+    case "upload":
+      return <UploadIcon className={iconClassName} />;
     case "voice":
       return <MicIcon className={iconClassName} />;
     case "apps":
       return <CodexMicroGridIcon className={iconClassName} />;
-    default:
-      return <CircleDotIcon className={iconClassName} />;
+    case "yolo":
+      return <RocketIcon className={iconClassName} />;
+    case "yeet":
+      return <SendIcon className={iconClassName} />;
   }
 }
 
-function ReferenceRow({
-  title,
-  description,
-  control,
-  className,
-}: {
-  readonly title: string;
-  readonly description?: string;
-  readonly control: React.ReactNode;
-  readonly className?: string;
-}) {
+interface StatusColorPickerProps {
+  readonly state: CodexMicroConfigurableAgentLightState;
+  readonly label: string;
+  readonly color: string;
+  readonly onChange:
+    | ((state: CodexMicroConfigurableAgentLightState, color: string) => void)
+    | undefined;
+}
+
+function StatusColorPicker({ state, label, color, onChange }: StatusColorPickerProps): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const hasPaletteSelection = CODEX_MICRO_AGENT_LIGHT_PALETTE.some(
+    (option) => option.color === color,
+  );
+  const selectedLabel =
+    CODEX_MICRO_AGENT_LIGHT_PALETTE.find((option) => option.color === color)?.label ?? "Custom";
+
   return (
-    <div
-      className={cn(
-        "grid min-h-20 gap-3 border-b border-border/60 px-5 py-4 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-7",
-        className,
-      )}
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) setCustomOpen(false);
+      }}
     >
-      <div className="min-w-0">
-        <h3 className="text-[15px] font-medium tracking-[-0.01em] text-foreground">{title}</h3>
-        {description ? (
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      <div className="flex min-w-0 items-center justify-start gap-2 sm:justify-end">{control}</div>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={`Choose ${label} status color`}
+            className="inline-flex h-8 min-w-32 items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/50 px-2.5 text-xs outline-none transition hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-3.5 shrink-0 rounded-full border border-white/20",
+                  !hasPaletteSelection && "ring-1 ring-muted-foreground/50 ring-offset-1",
+                )}
+                style={{ backgroundColor: color }}
+              />
+              <span className="truncate">{selectedLabel}</span>
+            </span>
+            <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        }
+      />
+      <PopoverPopup
+        align="end"
+        sideOffset={6}
+        className="w-64 overflow-hidden p-0 [--viewport-inline-padding:0px] [&_[data-slot=popover-viewport]]:p-0"
+      >
+        {customOpen ? (
+          <div>
+            <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
+              <button
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => setCustomOpen(false)}
+              >
+                Colors
+              </button>
+              <span className="text-xs font-medium">Custom color</span>
+              <button
+                type="button"
+                className="text-xs font-medium text-info hover:text-info/80"
+                onClick={() => setOpen(false)}
+              >
+                Done
+              </button>
+            </div>
+            <HsvHexColorPanel value={color} onCommit={(value) => onChange?.(state, value)} />
+          </div>
+        ) : (
+          <div className="p-1.5">
+            <button
+              type="button"
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-xs hover:bg-muted/50"
+              onClick={() => setCustomOpen(true)}
+            >
+              <span className="flex size-5 items-center justify-center rounded-full border border-dashed border-muted-foreground/60">
+                <PipetteIcon className="size-3" />
+              </span>
+              <span>Custom color…</span>
+              {!hasPaletteSelection ? (
+                <CheckCircle2Icon className="ms-auto size-4 text-info" />
+              ) : null}
+            </button>
+            <div className="my-1 border-t border-border/60" />
+            {CODEX_MICRO_AGENT_LIGHT_PALETTE.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted/50"
+                onClick={() => {
+                  onChange?.(state, option.color);
+                  setOpen(false);
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-4 rounded-full border border-white/20"
+                  style={{ backgroundColor: option.color }}
+                />
+                <span>{option.label}</span>
+                {option.color === color ? (
+                  <CheckCircle2Icon className="ms-auto size-4 text-info" />
+                ) : null}
+              </button>
+            ))}
+          </div>
+        )}
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+interface CodexMicroLedTestColorGridProps {
+  readonly value: string;
+  readonly customColor: string;
+  readonly onChooseCustom: () => void;
+  readonly onChoosePaletteColor: (color: string) => void;
+}
+
+export function CodexMicroLedTestColorGrid({
+  value,
+  customColor,
+  onChooseCustom,
+  onChoosePaletteColor,
+}: CodexMicroLedTestColorGridProps): ReactNode {
+  const normalizedValue = value.toLowerCase();
+  const paletteSelection = CODEX_MICRO_AGENT_LIGHT_PALETTE.find(
+    (option) => option.color === normalizedValue,
+  );
+
+  return (
+    <div className="grid grid-cols-4 gap-2 p-2" aria-label="LED test colors">
+      <button
+        type="button"
+        aria-label="Custom LED test color"
+        aria-pressed={!paletteSelection}
+        title="Custom color"
+        onClick={onChooseCustom}
+        className={cn(
+          "relative flex size-9 items-center justify-center rounded-full border border-dashed border-muted-foreground/60 outline-none transition hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring",
+          !paletteSelection && "ring-2 ring-info ring-offset-2 ring-offset-popover",
+        )}
+        style={{ backgroundColor: customColor }}
+      >
+        <PipetteIcon
+          aria-hidden="true"
+          className="size-3.5 text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.7)]"
+        />
+      </button>
+      {CODEX_MICRO_AGENT_LIGHT_PALETTE.map((option) => {
+        const selected = option.color === normalizedValue;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            aria-label={`Use ${option.label} for LED test`}
+            aria-pressed={selected}
+            title={option.label}
+            onClick={() => onChoosePaletteColor(option.color)}
+            className={cn(
+              "size-9 rounded-full border border-white/15 outline-none transition hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring",
+              selected && "ring-2 ring-info ring-offset-2 ring-offset-popover",
+            )}
+            style={{ backgroundColor: option.color }}
+          />
+        );
+      })}
     </div>
+  );
+}
+
+function CodexMicroLedTestColorPicker({
+  value,
+  customColor,
+  onChange,
+  onCustomColorChange,
+  disabled,
+}: {
+  readonly value: string;
+  readonly customColor: string;
+  readonly onChange: (color: string) => void;
+  readonly onCustomColorChange: (color: string) => void;
+  readonly disabled: boolean;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) setCustomOpen(false);
+      }}
+    >
+      <PopoverTrigger
+        disabled={disabled}
+        render={
+          <button
+            type="button"
+            aria-label="Choose LED test color"
+            title="LED test color"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-background/50 px-2.5 outline-none transition hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
+          >
+            <span
+              aria-hidden="true"
+              className="size-5 rounded-full border border-white/20 shadow-[0_0_10px_currentColor]"
+              style={{ backgroundColor: value, color: value }}
+            />
+            <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          </button>
+        }
+      />
+      <PopoverPopup
+        align="start"
+        sideOffset={6}
+        className="overflow-hidden rounded-lg p-0 [--viewport-inline-padding:0px] [&_[data-slot=popover-viewport]]:p-0"
+      >
+        {customOpen ? (
+          <div>
+            <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
+              <button
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => setCustomOpen(false)}
+              >
+                Colors
+              </button>
+              <span className="text-xs font-medium">Custom color</span>
+              <button
+                type="button"
+                className="text-xs font-medium text-info hover:text-info/80"
+                onClick={() => setOpen(false)}
+              >
+                Done
+              </button>
+            </div>
+            <HsvHexColorPanel
+              value={customColor}
+              onCommit={(color) => {
+                const normalized = normalizeCodexMicroAgentLightColor(color);
+                if (!normalized) return;
+                onCustomColorChange(normalized);
+                onChange(normalized);
+              }}
+            />
+          </div>
+        ) : (
+          <CodexMicroLedTestColorGrid
+            value={value}
+            customColor={customColor}
+            onChooseCustom={() => {
+              onChange(customColor);
+              setCustomOpen(true);
+            }}
+            onChoosePaletteColor={(color) => {
+              onChange(color);
+              setOpen(false);
+            }}
+          />
+        )}
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -302,7 +655,7 @@ function BatteryStatus({
 }: {
   readonly percentage?: number | undefined;
   readonly charging?: boolean | undefined;
-}) {
+}): ReactNode {
   const safePercentage =
     percentage === undefined ? undefined : Math.max(0, Math.min(100, Math.round(percentage)));
   return (
@@ -332,10 +685,11 @@ interface FrostedAgentKeyProps {
   readonly pressed: boolean;
   readonly ledColor: string;
   readonly ledBrightness: number;
+  readonly ledEffect: CodexMicroLedEffect;
   readonly ledPresets: ReadonlyArray<CodexMicroLedPreset>;
   readonly controlsEnabled: boolean;
-  readonly onApplyPreset?: ApplyLedPreset | undefined;
-  readonly className?: string | undefined;
+  readonly onApplyPreset: ApplyLedPreset | undefined;
+  readonly className: string | undefined;
 }
 
 function FrostedAgentKey({
@@ -344,12 +698,13 @@ function FrostedAgentKey({
   pressed,
   ledColor,
   ledBrightness,
+  ledEffect,
   ledPresets,
   controlsEnabled,
   onApplyPreset,
   className,
-}: FrostedAgentKeyProps) {
-  const lightVisible = ledColor !== "#000000" && ledBrightness > 0;
+}: FrostedAgentKeyProps): ReactNode {
+  const lightVisible = ledEffect !== "off" && ledColor !== "#000000" && ledBrightness > 0;
   const lightOpacity = lightVisible ? Math.max(0.18, Math.min(1, ledBrightness / 100)) : 0.18;
   const selectedPresetId =
     ledPresets.find(
@@ -359,7 +714,7 @@ function FrostedAgentKey({
   return (
     <Menu>
       <MenuTrigger
-        aria-label={`Change Agent Key ${index + 1} color`}
+        aria-label={`Preview a color on Agent Key ${index + 1}`}
         className={cn(
           "group relative flex aspect-square min-w-0 items-center justify-center rounded-[17px] border border-white/50 bg-linear-to-br from-white/90 to-white/58 shadow-[inset_0_1px_1px_rgba(255,255,255,.9),inset_0_-3px_4px_rgba(15,23,42,.22),0_3px_4px_rgba(0,0,0,.32)] outline-none transition-all dark:from-white/72 dark:to-white/46",
           "hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring",
@@ -379,7 +734,7 @@ function FrostedAgentKey({
       </MenuTrigger>
       <MenuPopup align="center" className="w-52">
         <MenuGroup>
-          <MenuGroupLabel>Agent Key {index + 1} color</MenuGroupLabel>
+          <MenuGroupLabel>Preview on Agent Key {index + 1}</MenuGroupLabel>
           <MenuRadioGroup
             value={selectedPresetId}
             onValueChange={(value) => {
@@ -396,6 +751,7 @@ function FrostedAgentKey({
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   <span
+                    aria-hidden="true"
                     className="size-3 shrink-0 rounded-full border border-white/15"
                     style={{ backgroundColor: preset.color }}
                   />
@@ -423,21 +779,26 @@ function FrostedAgentKey({
 function CommandKey({
   keyId,
   keycapId,
+  actionId,
   pressed,
   onEdit,
   className,
 }: {
   readonly keyId: CodexMicroCommandKeyId;
-  readonly keycapId: string;
+  readonly keycapId: CodexMicroKeycapId;
+  readonly actionId: CodexMicroActionId;
   readonly pressed: boolean;
   readonly onEdit: (keyId: CodexMicroCommandKeyId) => void;
   readonly className?: string;
-}) {
+}): ReactNode {
   const keycap = keycapById(keycapId);
+  const action = actionById(actionId);
+  const commandNumber = Number(keyId.replace("command-", ""));
+  const keycapDescription = keycap ? `visual keycap ${keycap.label}` : "no visual keycap";
   return (
     <button
       type="button"
-      aria-label={`Edit ${keycap.label} command key`}
+      aria-label={`Edit Command Key ${commandNumber}, ${keycapDescription}, action ${action.label}`}
       onClick={() => onEdit(keyId)}
       className={cn(
         "flex aspect-square min-w-0 flex-col items-center justify-center gap-1 rounded-[16px] border border-white/8 bg-[#202127] px-1 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,.08),inset_0_-3px_4px_rgba(0,0,0,.55),0_3px_5px_rgba(0,0,0,.38)] outline-none transition-all",
@@ -446,10 +807,14 @@ function CommandKey({
         className,
       )}
     >
-      <KeycapGlyph id={keycapId} className="size-[18px]" />
-      <span className="max-w-full truncate font-mono text-[8px] tracking-wide sm:text-[9px]">
-        {keycap.label}
-      </span>
+      {keycap ? (
+        <>
+          <KeycapGlyph id={keycap.id} className="size-[18px]" />
+          <span className="max-w-full truncate font-mono text-[8px] tracking-wide sm:text-[9px]">
+            {keycap.label}
+          </span>
+        </>
+      ) : null}
     </button>
   );
 }
@@ -457,38 +822,45 @@ function CommandKey({
 interface CodexMicroBoardProps {
   readonly pressedControls: ReadonlySet<CodexMicroControlId>;
   readonly ledStates: ReadonlyArray<CodexMicroLedState>;
+  readonly underglowState: CodexMicroZoneState;
   readonly ledPresets: ReadonlyArray<CodexMicroLedPreset>;
   readonly brightness: number;
   readonly ledsAutoDimmed: boolean;
   readonly ledControlsEnabled: boolean;
-  readonly commandKeycaps: Readonly<Record<CodexMicroCommandKeyId, string>>;
-  readonly bottomButtonMode: CodexMicroBottomButtonMode;
-  readonly onApplyPreset?: ApplyLedPreset | undefined;
+  readonly configuration: CodexMicroConfiguration;
+  readonly onApplyPreset: ApplyLedPreset | undefined;
   readonly onEditCommandKey: (keyId: CodexMicroCommandKeyId) => void;
   readonly onEditAnalogStick: () => void;
+  readonly className?: string;
 }
 
 function CodexMicroBoard({
   pressedControls,
   ledStates,
+  underglowState,
   ledPresets,
   brightness,
   ledsAutoDimmed,
   ledControlsEnabled,
-  commandKeycaps,
-  bottomButtonMode,
+  configuration,
   onApplyPreset,
   onEditCommandKey,
   onEditAnalogStick,
-}: CodexMicroBoardProps) {
+  className,
+}: CodexMicroBoardProps): ReactNode {
   const ledByKey = new Map(ledStates.map((state) => [state.keyId, state]));
   const agentPlacements = ["col-start-2", "col-start-3"] as const;
+  const underglowBrightness = ledsAutoDimmed ? 0 : (underglowState.brightness * brightness) / 100;
+  const underglowVisible =
+    underglowState.effect !== "off" &&
+    underglowState.color !== "#000000" &&
+    underglowBrightness > 0;
 
   function renderAgentKey(
     keyId: CodexMicroAgentKeyId,
     index: number,
     className?: string,
-  ): React.ReactNode {
+  ): ReactNode {
     const state = ledByKey.get(keyId);
     const ledBrightness = ledsAutoDimmed ? 0 : ((state?.brightness ?? 0) * brightness) / 100;
 
@@ -500,6 +872,7 @@ function CodexMicroBoard({
         pressed={pressedControls.has(keyId)}
         ledColor={state?.color ?? "#000000"}
         ledBrightness={ledBrightness}
+        ledEffect={state?.effect ?? "off"}
         ledPresets={ledPresets}
         controlsEnabled={ledControlsEnabled}
         onApplyPreset={onApplyPreset}
@@ -509,7 +882,17 @@ function CodexMicroBoard({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[31rem]">
+    <div className={cn("relative mx-auto w-full max-w-[31rem]", className)}>
+      {underglowVisible ? (
+        <div
+          aria-label={`Underglow preview ${underglowState.color}`}
+          className="pointer-events-none absolute -inset-2 rounded-[30px] opacity-75 blur-lg transition"
+          style={{
+            backgroundColor: underglowState.color,
+            opacity: Math.max(0.22, Math.min(0.85, underglowBrightness / 100)),
+          }}
+        />
+      ) : null}
       <div className="relative rounded-[24px] border border-white/10 bg-[#15171d] p-3 shadow-[0_22px_50px_rgba(0,0,0,.28),inset_0_1px_2px_rgba(255,255,255,.08)] sm:p-4">
         <div
           aria-hidden="true"
@@ -518,13 +901,8 @@ function CodexMicroBoard({
         <div className="relative grid grid-cols-4 gap-2 sm:gap-3">
           <div className="col-start-1 row-start-1 flex items-center justify-center">
             <div
-              aria-label={[
-                pressedControls.has("dial-press") ? "Dial pressed" : "Dial",
-                pressedControls.has("dial-clockwise") ? "turned clockwise" : "",
-                pressedControls.has("dial-counterclockwise") ? "turned counterclockwise" : "",
-              ]
-                .filter(Boolean)
-                .join(", ")}
+              role="img"
+              aria-label={`Knob mode: ${configuration.knobMode}`}
               className={cn(
                 "relative aspect-square w-[84%] rounded-full border border-white/10 bg-linear-to-br from-[#30333d] from-50% to-[#5c606a] shadow-[inset_0_-3px_5px_rgba(0,0,0,.45),0_5px_8px_rgba(0,0,0,.38)] transition",
                 pressedControls.has("dial-press") &&
@@ -549,11 +927,11 @@ function CodexMicroBoard({
 
           <button
             type="button"
-            aria-label="Edit analog stick mappings"
+            aria-label={`Edit analog stick assignments: up ${actionById(configuration.actionByControl["joystick-up"]).label}, right ${actionById(configuration.actionByControl["joystick-right"]).label}, down ${actionById(configuration.actionByControl["joystick-down"]).label}, left ${actionById(configuration.actionByControl["joystick-left"]).label}`}
             onClick={onEditAnalogStick}
             className={cn(
               "col-start-4 row-start-1 flex aspect-square min-w-0 items-center justify-center rounded-[17px] border border-white/10 bg-[#252832] shadow-[inset_0_-3px_4px_rgba(0,0,0,.52),0_3px_5px_rgba(0,0,0,.4)] outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring",
-              [...pressedControls].some((id) => id.startsWith("joystick-")) &&
+              CODEX_MICRO_DIRECTION_CONTROLS.some((id) => pressedControls.has(id)) &&
                 "translate-y-0.5 border-info/70 bg-info/15",
             )}
           >
@@ -576,7 +954,8 @@ function CodexMicroBoard({
             <CommandKey
               key={keyId}
               keyId={keyId}
-              keycapId={commandKeycaps[keyId]}
+              keycapId={configuration.keycapByCommand[keyId]}
+              actionId={configuration.actionByControl[keyId]}
               pressed={pressedControls.has(keyId)}
               onEdit={onEditCommandKey}
             />
@@ -592,22 +971,27 @@ function CodexMicroBoard({
           </div>
           <CommandKey
             keyId="command-5"
-            keycapId={commandKeycaps["command-5"]}
+            keycapId={configuration.keycapByCommand["command-5"]}
+            actionId={configuration.actionByControl["command-5"]}
             pressed={pressedControls.has("command-5")}
             onEdit={onEditCommandKey}
-            {...(bottomButtonMode === "wide-voice" ? { className: "col-span-2 aspect-auto" } : {})}
+            {...(configuration.bottomButtonMode === "wide-voice"
+              ? { className: "col-span-2 aspect-auto" }
+              : {})}
           />
-          {bottomButtonMode === "split-buttons" ? (
+          {configuration.bottomButtonMode === "split-buttons" ? (
             <CommandKey
               keyId="command-6"
-              keycapId={commandKeycaps["command-6"]}
+              keycapId={configuration.keycapByCommand["command-6"]}
+              actionId={configuration.actionByControl["command-6"]}
               pressed={pressedControls.has("command-6")}
               onEdit={onEditCommandKey}
             />
           ) : null}
           <CommandKey
             keyId="command-7"
-            keycapId={commandKeycaps["command-7"]}
+            keycapId={configuration.keycapByCommand["command-7"]}
+            actionId={configuration.actionByControl["command-7"]}
             pressed={pressedControls.has("command-7")}
             onEdit={onEditCommandKey}
           />
@@ -617,23 +1001,109 @@ function CodexMicroBoard({
   );
 }
 
-function KeycapDialog({
+const CODEX_MICRO_ACTION_GROUPS = [
+  {
+    label: "Chat",
+    ids: [
+      "start-new-thread",
+      "start-new-local-thread",
+      "previous-thread",
+      "next-thread",
+      "jump-to-thread-1",
+      "jump-to-thread-2",
+      "jump-to-thread-3",
+      "jump-to-thread-4",
+      "jump-to-thread-5",
+      "jump-to-thread-6",
+    ],
+  },
+  {
+    label: "Composer",
+    ids: [
+      "focus-composer",
+      "toggle-model-picker",
+      "toggle-plan-mode",
+      "approve-current-action",
+      "reject-current-action",
+      "composer-previous-option",
+      "composer-next-option",
+      "composer-select-option",
+      "reasoning-decrease",
+      "reasoning-increase",
+    ],
+  },
+  {
+    label: "Workspace",
+    ids: [
+      "toggle-terminal",
+      "new-terminal",
+      "toggle-right-panel",
+      "toggle-diff",
+      "toggle-preview",
+      "refresh-preview",
+      "focus-preview-url",
+      "preview-zoom-in",
+      "preview-zoom-out",
+      "reset-preview-zoom",
+    ],
+  },
+  {
+    label: "Navigation",
+    ids: [
+      "open-command-palette",
+      "open-settings",
+      "toggle-sidebar",
+      "navigate-back",
+      "navigate-forward",
+      "conversation-scroll-up",
+      "conversation-scroll-down",
+      "conversation-scroll-end",
+      "none",
+    ],
+  },
+] as const satisfies ReadonlyArray<{
+  readonly label: string;
+  readonly ids: readonly CodexMicroActionId[];
+}>;
+
+function CodexMicroCommandKeyDialog({
   commandKey,
   keycapId,
+  actionId,
   onClose,
   onSave,
 }: {
   readonly commandKey: CodexMicroCommandKeyId | undefined;
-  readonly keycapId: string;
+  readonly keycapId: CodexMicroKeycapId;
+  readonly actionId: CodexMicroActionId;
   readonly onClose: () => void;
-  readonly onSave: (keycapId: string) => void;
-}) {
-  const [query, setQuery] = useState("");
+  readonly onSave: (keycapId: CodexMicroKeycapId, actionId: CodexMicroActionId) => void;
+}): ReactNode {
+  const [keycapQuery, setKeycapQuery] = useState("");
+  const [actionQuery, setActionQuery] = useState("");
+  const [actionOpen, setActionOpen] = useState(false);
   const [draftKeycapId, setDraftKeycapId] = useState(keycapId);
-  const visibleKeycaps = KEYCAPS.filter((keycap) =>
-    `${keycap.label} ${keycap.action}`.toLowerCase().includes(query.toLowerCase()),
+  const [draftActionId, setDraftActionId] = useState(actionId);
+  const [useKeycapDefault, setUseKeycapDefault] = useState(
+    () => actionId === resolveCodexMicroKeycapDefaultAction(keycapId),
   );
-  const selected = keycapById(draftKeycapId);
+  const normalizedQuery = keycapQuery.trim().toLowerCase();
+  const visibleKeycaps = CODEX_MICRO_KEYCAP_CATALOG.filter((keycap) =>
+    `${keycap.label} ${keycap.description}`.toLowerCase().includes(normalizedQuery),
+  );
+  const defaultActionId = resolveCodexMicroKeycapDefaultAction(draftKeycapId);
+  const resolvedActionId = useKeycapDefault ? defaultActionId : draftActionId;
+  const selectedAction = actionById(resolvedActionId);
+  const normalizedActionQuery = actionQuery.trim().toLowerCase();
+  const hardwareLabel = codexMicroCommandKeyHardwareLabel(commandKey ?? "command-1");
+  const legacySelection = draftKeycapId === "none" || draftKeycapId === "voice";
+
+  const selectKeycap = (nextKeycapId: CodexMicroKeycapId): void => {
+    setDraftKeycapId(nextKeycapId);
+    if (useKeycapDefault) {
+      setDraftActionId(resolveCodexMicroKeycapDefaultAction(nextKeycapId));
+    }
+  };
 
   return (
     <Dialog
@@ -642,96 +1112,223 @@ function KeycapDialog({
         if (!open) onClose();
       }}
     >
-      <DialogPopup className="max-w-4xl">
-        <DialogHeader className="pb-4">
+      <DialogPopup className="max-w-[50rem]">
+        <DialogHeader className="pb-3">
           <DialogTitle>Edit keycap</DialogTitle>
-          <DialogDescription>
-            Choose what appears on {commandKey?.replace("command-", "command key ")}. Demo only.
-          </DialogDescription>
+          <DialogDescription>Choose what appears on {hardwareLabel}</DialogDescription>
         </DialogHeader>
-        <DialogPanel className="space-y-5">
+        <DialogPanel className="max-h-[min(72vh,52rem)] space-y-5 overflow-y-auto pb-3">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               nativeInput
+              autoFocus
               aria-label="Search keycaps"
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
+              value={keycapQuery}
+              onChange={(event) => setKeycapQuery(event.currentTarget.value)}
               placeholder="Search keycaps"
-              className="pl-7"
+              className="h-12 pl-9"
             />
           </div>
-          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+            {legacySelection && normalizedQuery.length === 0 ? (
+              <div className="col-span-3 flex min-h-24 items-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 px-4 sm:col-span-6">
+                <KeycapGlyph id={draftKeycapId} className="size-5" />
+                <div>
+                  <p className="text-sm font-medium">
+                    Legacy {draftKeycapId === "voice" ? "VOICE" : "empty"} keycap retained
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Choose a reference keycap below to replace it.
+                  </p>
+                </div>
+              </div>
+            ) : null}
             {visibleKeycaps.map((keycap) => (
               <button
                 key={keycap.id}
                 type="button"
+                aria-label={`${keycap.label}: ${keycap.description}`}
                 aria-pressed={draftKeycapId === keycap.id}
-                onClick={() => setDraftKeycapId(keycap.id)}
+                onClick={() => selectKeycap(keycap.id)}
                 className={cn(
-                  "flex aspect-square min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-[#202127] px-2 text-white shadow-[inset_0_-3px_4px_rgba(0,0,0,.5),0_3px_6px_rgba(0,0,0,.18)] outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring",
-                  draftKeycapId === keycap.id && "border-info bg-info/25 ring-2 ring-info/50",
+                  "flex aspect-[.93] min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-[#464852] bg-[#202127] px-1.5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,.08),inset_0_-3px_4px_rgba(0,0,0,.55),0_3px_5px_rgba(0,0,0,.3)] outline-none transition hover:-translate-y-0.5 hover:bg-[#272a31] focus-visible:ring-2 focus-visible:ring-ring",
+                  draftKeycapId === keycap.id &&
+                    "border-sky-400 bg-[#315472] ring-2 ring-sky-500/60",
                 )}
               >
-                <KeycapGlyph id={keycap.id} />
+                <KeycapGlyph id={keycap.id} className="size-[18px]" />
                 <span className="max-w-full truncate font-mono text-[11px]">{keycap.label}</span>
               </button>
             ))}
           </div>
           {visibleKeycaps.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No keycaps match “{query}”.
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              No keycaps match “{keycapQuery}”.
             </p>
           ) : null}
-          <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">Assigned shortcut</p>
-              <p className="mt-1 text-xs text-muted-foreground">{selected.action}</p>
+
+          <div className="sticky bottom-0 z-10 flex items-center justify-between gap-4 rounded-2xl border border-border/70 bg-popover/95 p-4 shadow-[0_-8px_24px_rgba(0,0,0,.12)] backdrop-blur-xl">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Assigned shortcut or skill</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {useKeycapDefault ? "Keycap default" : "Explicit action"}: {selectedAction.label}
+              </p>
             </div>
-            <Badge variant="outline">Preview only</Badge>
+            <Popover open={actionOpen} onOpenChange={setActionOpen}>
+              <PopoverTrigger
+                render={
+                  <Button variant="outline" className="shrink-0 rounded-xl">
+                    Choose
+                    <ChevronDownIcon className="size-4" />
+                  </Button>
+                }
+              />
+              <PopoverPopup
+                align="end"
+                side="top"
+                sideOffset={8}
+                className="w-[min(28rem,calc(100vw-2rem))] overflow-hidden p-0 [--viewport-inline-padding:0px] [&_[data-slot=popover-viewport]]:p-0"
+              >
+                <div className="sticky top-0 border-b border-border/60 bg-popover p-3">
+                  <div className="relative">
+                    <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      nativeInput
+                      aria-label="Search shortcuts or actions"
+                      value={actionQuery}
+                      onChange={(event) => setActionQuery(event.currentTarget.value)}
+                      placeholder="Search shortcuts or actions"
+                      className="pl-8"
+                    />
+                  </div>
+                </div>
+                <div className="max-h-[25rem] overflow-y-auto p-1.5">
+                  <button
+                    type="button"
+                    className="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-muted/50"
+                    onClick={() => {
+                      setUseKeycapDefault(true);
+                      setDraftActionId(defaultActionId);
+                      setActionOpen(false);
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm">Use keycap default</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {actionById(defaultActionId).label}
+                      </span>
+                    </span>
+                    {useKeycapDefault ? (
+                      <CheckCircle2Icon className="ms-auto mt-0.5 size-4 text-info" />
+                    ) : null}
+                  </button>
+                  <div className="my-1 border-t border-border/60" />
+                  {CODEX_MICRO_ACTION_GROUPS.map((group) => {
+                    const actions = group.ids
+                      .map(actionById)
+                      .filter((action) =>
+                        `${action.label} ${action.description}`
+                          .toLowerCase()
+                          .includes(normalizedActionQuery),
+                      );
+                    if (actions.length === 0) return null;
+                    return (
+                      <section key={group.label} className="py-1">
+                        <p className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-[.08em] text-muted-foreground">
+                          {group.label}
+                        </p>
+                        {actions.map((action) => (
+                          <button
+                            key={action.id}
+                            type="button"
+                            className="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-muted/50"
+                            onClick={() => {
+                              setUseKeycapDefault(false);
+                              setDraftActionId(action.id);
+                              setActionOpen(false);
+                            }}
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-sm">{action.label}</span>
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {action.description}
+                              </span>
+                            </span>
+                            {!useKeycapDefault && draftActionId === action.id ? (
+                              <CheckCircle2Icon className="ms-auto mt-0.5 size-4 shrink-0 text-info" />
+                            ) : null}
+                          </button>
+                        ))}
+                      </section>
+                    );
+                  })}
+                </div>
+              </PopoverPopup>
+            </Popover>
           </div>
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => onSave(draftKeycapId)}>Save</Button>
+          <Button onClick={() => onSave(draftKeycapId, resolvedActionId)}>Save</Button>
         </DialogFooter>
       </DialogPopup>
     </Dialog>
   );
 }
 
-function directionIcon(direction: CodexMicroDirection) {
-  const className = "size-5";
-  switch (direction) {
-    case "up":
+function controlAssignmentIcon(controlId: CodexMicroControlId): ReactNode {
+  const className = "size-4";
+  switch (controlId) {
+    case "joystick-up":
       return <ArrowUpIcon className={className} />;
-    case "right":
+    case "joystick-right":
       return <ArrowRightIcon className={className} />;
-    case "down":
+    case "joystick-down":
       return <ArrowDownIcon className={className} />;
-    case "left":
+    case "joystick-left":
       return <ArrowLeftIcon className={className} />;
+    case "dial-clockwise":
+      return <RotateCwIcon className={className} />;
+    case "dial-counterclockwise":
+      return <RotateCwIcon className={cn(className, "-scale-x-100")} />;
+    default:
+      return <CircleAlertIcon className={className} />;
   }
 }
 
-function AnalogStickDialog({
+function ControlAssignmentDialog({
   open,
-  mappings,
-  onMappingsChange,
+  title,
+  description,
+  controls,
+  configuration,
+  onSetControlAction,
   onClose,
 }: {
   readonly open: boolean;
-  readonly mappings: Readonly<Record<CodexMicroDirection, string>>;
-  readonly onMappingsChange: (mappings: Record<CodexMicroDirection, string>) => void;
+  readonly title: string;
+  readonly description: string;
+  readonly controls: ReadonlyArray<ControlAssignmentDefinition>;
+  readonly configuration: CodexMicroConfiguration;
+  readonly onSetControlAction: ControlActionChangeHandler | undefined;
   readonly onClose: () => void;
-}) {
-  const [direction, setDirection] = useState<CodexMicroDirection>("up");
-  const [query, setQuery] = useState("");
-  const visibleOptions = DIRECTION_OPTIONS.filter((option) =>
-    option.toLowerCase().includes(query.toLowerCase()),
+}): ReactNode {
+  const [selectedControlId, setSelectedControlId] = useState<CodexMicroControlId>(
+    controls[0]?.id ?? "joystick-up",
   );
+  const [query, setQuery] = useState("");
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleActions = CODEX_MICRO_ACTION_CATALOG.filter((action) =>
+    `${action.label} ${action.description}`.toLowerCase().includes(normalizedQuery),
+  );
+  const selectedActionId = configuration.actionByControl[selectedControlId];
+  const selectedControl =
+    controls.find((control) => control.id === selectedControlId) ?? controls[0];
+  const isAnalogStick = controls === JOYSTICK_CONTROL_ASSIGNMENTS;
 
   return (
     <Dialog
@@ -742,71 +1339,87 @@ function AnalogStickDialog({
     >
       <DialogPopup className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Analog Stick</DialogTitle>
-          <DialogDescription>Choose what each direction previews. Demo only.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <DialogPanel className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-          <div className="flex items-start justify-center pt-2">
-            <div className="flex size-32 items-center justify-center rounded-3xl border border-border bg-[#252832] shadow-[inset_0_-4px_5px_rgba(0,0,0,.5),0_7px_14px_rgba(0,0,0,.2)]">
-              <span className="size-20 rounded-full bg-[#090a0c] shadow-[inset_0_2px_4px_rgba(255,255,255,.04),0_3px_8px_rgba(0,0,0,.7)]" />
-            </div>
-          </div>
-          <div className="min-w-0 space-y-5">
+        <DialogPanel className="space-y-6">
+          <div
+            className={cn(
+              "grid gap-5",
+              isAnalogStick && "grid-cols-[8rem_minmax(0,1fr)] items-center",
+            )}
+          >
+            {isAnalogStick ? (
+              <div className="mx-auto flex size-20 items-center justify-center rounded-xl border border-white/10 bg-[#24262d] shadow-[inset_0_-2px_4px_rgba(0,0,0,.45)]">
+                <span className="size-12 rounded-full bg-[#090a0d] shadow-[inset_0_2px_5px_rgba(255,255,255,.03)]" />
+              </div>
+            ) : null}
             <div className="space-y-1">
-              {(["up", "right", "down", "left"] as const).map((item) => (
+              {controls.map((control) => (
                 <button
-                  key={item}
+                  key={control.id}
                   type="button"
-                  aria-pressed={direction === item}
-                  onClick={() => setDirection(item)}
+                  aria-pressed={selectedControlId === control.id}
+                  onClick={() => setSelectedControlId(control.id)}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-left outline-none transition hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring",
-                    direction === item && "border-info bg-info/8",
+                    "flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left outline-none transition hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring",
+                    selectedControlId === control.id && "border-info bg-muted/60",
                   )}
                 >
-                  {directionIcon(item)}
-                  <span className="capitalize">{item}</span>
-                  <span className="ms-auto truncate text-sm text-muted-foreground">
-                    {mappings[item]}
+                  {controlAssignmentIcon(control.id)}
+                  <span className="text-sm font-medium">{control.label}</span>
+                  <span className="ms-auto max-w-52 truncate text-xs text-muted-foreground">
+                    {actionById(configuration.actionByControl[control.id]).label}
                   </span>
                 </button>
               ))}
             </div>
-            <div className="border-t border-border/60 pt-5">
-              <div className="mb-3 flex items-center justify-between">
-                <p className="text-sm font-medium capitalize">Assign {direction}</p>
-                <Badge variant="outline">Preview only</Badge>
-              </div>
-              <div className="relative mb-3">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  nativeInput
-                  aria-label="Search analog stick actions and skills"
-                  value={query}
-                  onChange={(event) => setQuery(event.currentTarget.value)}
-                  placeholder="Search actions and skills"
-                  className="pl-7"
-                />
-              </div>
-              <div className="max-h-52 space-y-1 overflow-y-auto">
-                {visibleOptions.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={mappings[direction] === option}
-                    onClick={() => onMappingsChange({ ...mappings, [direction]: option })}
-                    className={cn(
-                      "flex w-full items-center rounded-lg px-3 py-2.5 text-left text-sm outline-none transition hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring",
-                      mappings[direction] === option && "bg-muted text-foreground",
-                    )}
-                  >
-                    {option}
-                    {mappings[direction] === option ? (
-                      <CheckCircle2Icon className="ms-auto size-4 text-success" />
-                    ) : null}
-                  </button>
-                ))}
-              </div>
+          </div>
+
+          <div className="space-y-3 border-t border-border/60 pt-5">
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="font-medium">
+                Assign {selectedControl?.label.toLowerCase() ?? "control"}
+              </span>
+              <span className="truncate text-muted-foreground">
+                {actionById(selectedActionId).label}
+              </span>
+            </div>
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                nativeInput
+                aria-label={`Search ${title.toLowerCase()} actions`}
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                placeholder="Search actions and skills"
+                className="pl-7"
+              />
+            </div>
+            <p className="pt-1 text-sm font-medium">Actions</p>
+            <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+              {visibleActions.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  aria-pressed={selectedActionId === action.id}
+                  onClick={() => onSetControlAction?.(selectedControlId, action.id)}
+                  className={cn(
+                    "flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring",
+                    selectedActionId === action.id && "bg-muted text-foreground",
+                  )}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">{action.label}</span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {action.description}
+                    </span>
+                  </span>
+                  {selectedActionId === action.id ? (
+                    <CheckCircle2Icon className="ms-auto mt-0.5 size-4 shrink-0 text-success" />
+                  ) : null}
+                </button>
+              ))}
             </div>
           </div>
         </DialogPanel>
@@ -824,7 +1437,7 @@ function DiagnosticLog({
   diagnostics,
 }: {
   readonly diagnostics: ReadonlyArray<CodexMicroDiagnosticEntry>;
-}) {
+}): ReactNode {
   if (diagnostics.length === 0) {
     return (
       <div className="flex min-h-28 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
@@ -881,10 +1494,22 @@ export function CodexMicroSettings({
   lastAction,
   lastActionAt,
   ledEffect = "solid",
+  ledTarget = "agent-keys",
   ledStates = EMPTY_LED_STATES,
+  underglowState = EMPTY_ZONE_STATE,
   ledsAutoDimmed = false,
   ledPresets = CODEX_MICRO_LED_PRESETS,
   diagnostics = EMPTY_DIAGNOSTICS,
+  configuration = CODEX_MICRO_DEFAULT_CONFIGURATION,
+  setControlAction,
+  setCommandAssignment,
+  setAgentKeyMode,
+  setKnobMode,
+  setBottomButtonMode,
+  setAgentLightColor,
+  resetAgentLightColor,
+  resetAgentLightColors,
+  resetConfiguration,
   onConnect,
   onChooseAnotherDevice,
   onDisconnect,
@@ -892,62 +1517,64 @@ export function CodexMicroSettings({
   onBrightnessChange,
   onAutoDimChange,
   onLedEffectChange,
+  onLedTargetChange,
   onApplyPreset,
-  onApplyPresetToAll,
+  onApplyLedTest,
   onApplyBoardPreview,
   onAllOff,
   onClearDiagnostics,
-}: CodexMicroSettingsProps) {
+}: CodexMicroSettingsProps): ReactNode {
   const [localBrightness, setLocalBrightness] = useState(100);
   const [localAutoDim, setLocalAutoDim] = useState<CodexMicroAutoDimMinutes>(3);
-  const [agentSource, setAgentSource] = useState<CodexMicroAgentSource>("priority-chats");
-  const [dialMode, setDialMode] = useState<CodexMicroDialMode>("composer-navigation");
-  const [bottomButtonMode, setBottomButtonMode] =
-    useState<CodexMicroBottomButtonMode>("wide-voice");
-  const [selectedPresetId, setSelectedPresetId] = useState(
-    () => ledPresets.find((preset) => preset.id === "thinking")?.id ?? ledPresets[0]?.id ?? "",
-  );
+  const [ledTestColor, setLedTestColor] = useState("#304ffe");
+  const [customLedTestColor, setCustomLedTestColor] = useState("#304ffe");
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [commandKeycaps, setCommandKeycaps] =
-    useState<Readonly<Record<CodexMicroCommandKeyId, string>>>(DEFAULT_KEYCAPS);
   const [editingCommandKey, setEditingCommandKey] = useState<CodexMicroCommandKeyId>();
-  const [analogDialogOpen, setAnalogDialogOpen] = useState(false);
-  const [directionMappings, setDirectionMappings] =
-    useState<Readonly<Record<CodexMicroDirection, string>>>(DEFAULT_DIRECTION_ACTIONS);
+  const [editingControlGroup, setEditingControlGroup] = useState<EditableControlGroup>();
 
   const pressedSet = useMemo(
     () => new Set<CodexMicroControlId>(pressedControls),
     [pressedControls],
   );
-  const selectedPreset =
-    ledPresets.find((preset) => preset.id === selectedPresetId) ?? ledPresets[0];
   const isConnected = connectionState === "connected";
   const ledControlsEnabled = isConnected && protocolState === "ready";
   const displayedBrightness = brightness ?? localBrightness;
   const displayedAutoDim = autoDimMinutes ?? localAutoDim;
-  const inferredMonitoringState: CodexMicroInputMonitoringState =
-    inputMonitoringState ??
-    (lastActionAt !== undefined
-      ? "ready"
-      : connectionState === "error"
-        ? "needs-attention"
-        : "not-verified");
+  let inferredMonitoringState = inputMonitoringState;
+  if (!inferredMonitoringState) {
+    if (lastActionAt !== undefined) inferredMonitoringState = "ready";
+    else if (connectionState === "error") inferredMonitoringState = "needs-attention";
+    else inferredMonitoringState = "not-verified";
+  }
   const monitoring = inputMonitoringLabel(inferredMonitoringState);
+  const editingCommandKeyId = editingCommandKey ?? "command-1";
 
-  const resetLayout = () => {
-    setAgentSource("priority-chats");
-    setDialMode("composer-navigation");
-    setBottomButtonMode("wide-voice");
-    setCommandKeycaps(DEFAULT_KEYCAPS);
-    setDirectionMappings(DEFAULT_DIRECTION_ACTIONS);
-  };
+  let connectionDescription: string;
+  if (isConnected) {
+    connectionDescription = [
+      device?.productName ?? "Codex Micro",
+      device?.protocolVersion,
+      protocolLabel(protocolState),
+      keepConnected ? "Auto-reconnect on" : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  } else if (keepConnected) {
+    connectionDescription =
+      "Waiting for your previously connected Codex Micro. It will reconnect automatically.";
+  } else if (grantedDeviceCount === 1) {
+    connectionDescription = "One previously approved Codex Micro is ready to reconnect.";
+  } else {
+    connectionDescription = "Connect over USB-C or pair Bluetooth in macOS first.";
+  }
 
   return (
-    <SettingsPageContainer className="max-w-5xl gap-10">
-      <header className="px-1">
-        <h1 className="text-3xl font-medium tracking-[-0.045em] text-foreground">Codex Micro</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          Connect, monitor physical controls, and preview Codex Micro lighting directly in Helium.
+    <SettingsPageContainer className="max-w-5xl gap-8">
+      <header className="px-3 sm:px-4">
+        <h1 className="text-2xl font-semibold tracking-[-0.035em] text-foreground">Codex Micro</h1>
+        <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
+          Connect hardware, assign every control, and manage Codex Micro lighting throughout T3
+          Code.
         </p>
       </header>
 
@@ -963,30 +1590,15 @@ export function CodexMicroSettings({
       {errorMessage ? (
         <Alert variant="error">
           <CircleAlertIcon />
-          <AlertTitle>Codex Micro could not connect</AlertTitle>
+          <AlertTitle>Codex Micro needs attention</AlertTitle>
           <AlertDescription>{errorMessage}</AlertDescription>
         </Alert>
       ) : null}
 
-      <Card className="overflow-hidden">
-        <ReferenceRow
+      <SettingsSection title="Device">
+        <SettingsRow
           title="Connection"
-          description={
-            isConnected
-              ? [
-                  device?.productName ?? "Codex Micro",
-                  device?.protocolVersion,
-                  protocolLabel(protocolState),
-                  keepConnected ? "Auto-reconnect on" : undefined,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : keepConnected
-                ? "Waiting for your previously connected Codex Micro. It will reconnect automatically."
-                : grantedDeviceCount === 1
-                  ? "One previously approved Codex Micro is ready to reconnect."
-                  : "Connect over USB-C or pair Bluetooth in macOS first."
-          }
+          description={connectionDescription}
           control={
             <div className="flex flex-wrap items-center justify-end gap-2">
               <span
@@ -1027,7 +1639,7 @@ export function CodexMicroSettings({
             </div>
           }
         />
-        <ReferenceRow
+        <SettingsRow
           title="Battery"
           description={
             device?.profile || device?.layer !== undefined
@@ -1043,7 +1655,7 @@ export function CodexMicroSettings({
             <BatteryStatus percentage={device?.batteryPercentage} charging={device?.charging} />
           }
         />
-        <ReferenceRow
+        <SettingsRow
           title="Input Monitoring"
           description="A webpage cannot read macOS privacy settings directly. This becomes ready after the first device input is observed."
           control={
@@ -1057,7 +1669,7 @@ export function CodexMicroSettings({
             </div>
           }
         />
-        <ReferenceRow
+        <SettingsRow
           title="Brightness"
           description="Adjusts the brightness of all Codex Micro lighting when the current preview is reapplied."
           control={
@@ -1082,7 +1694,7 @@ export function CodexMicroSettings({
             </div>
           }
         />
-        <ReferenceRow
+        <SettingsRow
           title="Auto-dim"
           description="Turns lighting off after inactivity and restores the previous preview on the next physical input."
           control={
@@ -1100,7 +1712,7 @@ export function CodexMicroSettings({
                 disabled={!ledControlsEnabled}
                 className="w-full sm:w-44"
               >
-                <SelectValue />
+                <SelectValue>{codexMicroAutoDimLabel(displayedAutoDim)}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 <SelectItem value="0">Off</SelectItem>
@@ -1112,107 +1724,148 @@ export function CodexMicroSettings({
             </Select>
           }
         />
-      </Card>
+      </SettingsSection>
 
-      <section className="space-y-4">
-        <div className="flex items-center justify-between gap-4 px-1">
-          <div>
-            <h2 className="text-xl font-medium tracking-[-0.03em]">Keyboard layout</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Key assignments are an interactive demo and do not execute T3 actions.
-            </p>
-          </div>
-          <Button variant="ghost" onClick={resetLayout} className="text-muted-foreground">
+      <SettingsSection
+        title="Codex Micro Layout"
+        headerAction={
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={resetConfiguration}
+            className="text-muted-foreground"
+          >
             Reset layout
           </Button>
-        </div>
-        <Card className="overflow-hidden">
-          <ReferenceRow
-            title="Agent keys"
-            description="Choose which chats the six Agent Keys follow."
-            control={
+        }
+      >
+        <SettingsRow
+          title="Agent keys"
+          description="Choose what the six agent keys follow or trigger"
+          control={
+            <div className="flex items-center gap-2">
+              {configuration.agentKeyMode === "custom-assignments" ? (
+                <Button size="sm" variant="ghost" onClick={() => setEditingControlGroup("agent")}>
+                  Edit
+                </Button>
+              ) : null}
               <Select
-                value={agentSource}
-                onValueChange={(value) => setAgentSource(value as CodexMicroAgentSource)}
+                value={configuration.agentKeyMode}
+                onValueChange={(value) => {
+                  if (!isCodexMicroAgentKeyMode(value)) return;
+                  setAgentKeyMode?.(value);
+                  if (value === "custom-assignments") setEditingControlGroup("agent");
+                }}
               >
-                <SelectTrigger aria-label="Agent key source" className="w-full sm:w-48">
-                  <SelectValue />
+                <SelectTrigger aria-label="Agent keys mode" className="w-full sm:w-52">
+                  <SelectValue>{agentKeyModeLabel(configuration.agentKeyMode)}</SelectValue>
                 </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="priority-chats">Priority chats</SelectItem>
-                  <SelectItem value="recent-chats">Recent chats</SelectItem>
-                </SelectPopup>
-              </Select>
-            }
-          />
-          <ReferenceRow
-            title="Knob"
-            description="Choose what turning the knob controls."
-            control={
-              <Select
-                value={dialMode}
-                onValueChange={(value) => setDialMode(value as CodexMicroDialMode)}
-              >
-                <SelectTrigger aria-label="Knob mode" className="w-full sm:w-56">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="composer-navigation">
-                    <div>
-                      <p>Composer navigation</p>
+                <SelectPopup className="w-60">
+                  <SelectItem value="recent-chats">
+                    <div className="py-0.5">
+                      <p>Most recent chats</p>
                       <p className="text-xs text-muted-foreground">
-                        Move through composer controls
+                        First six recently updated chats
                       </p>
                     </div>
                   </SelectItem>
-                  <SelectItem value="reasoning-only">
-                    <div>
-                      <p>Reasoning only</p>
+                  <SelectItem value="priority-chats">
+                    <div className="py-0.5">
+                      <p>Priority chats</p>
                       <p className="text-xs text-muted-foreground">
-                        Open and adjust reasoning effort
+                        First six chats in the current sidebar order
                       </p>
+                    </div>
+                  </SelectItem>
+                  <SelectItem value="custom-assignments">
+                    <div className="py-0.5">
+                      <p>Custom assignments</p>
+                      <p className="text-xs text-muted-foreground">Choose an action for each key</p>
                     </div>
                   </SelectItem>
                 </SelectPopup>
               </Select>
-            }
-          />
-          <ReferenceRow
-            title="Bottom buttons"
-            description="Use one wide Voice key or split it into separate Voice and Apps keys."
-            control={
-              <Select
-                value={bottomButtonMode}
-                onValueChange={(value) => setBottomButtonMode(value as CodexMicroBottomButtonMode)}
-              >
-                <SelectTrigger aria-label="Bottom button mode" className="w-full sm:w-56">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="wide-voice">Wide Voice button</SelectItem>
-                  <SelectItem value="split-buttons">Separate buttons</SelectItem>
-                </SelectPopup>
-              </Select>
-            }
-          />
-          <div className="px-5 py-8 sm:px-8 sm:py-10">
+            </div>
+          }
+        />
+        <SettingsRow
+          title="Knob"
+          description="Choose what turning the knob controls"
+          control={
+            <Select
+              value={configuration.knobMode}
+              onValueChange={(value) => {
+                if (isCodexMicroKnobMode(value)) setKnobMode?.(value);
+              }}
+            >
+              <SelectTrigger aria-label="Knob mode" className="w-full sm:w-60">
+                <SelectValue>{knobModeLabel(configuration.knobMode)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup className="w-60">
+                <SelectItem value="reasoning-only">
+                  <div className="py-0.5">
+                    <p>Reasoning only</p>
+                    <p className="text-xs text-muted-foreground">
+                      Open and adjust reasoning effort
+                    </p>
+                  </div>
+                </SelectItem>
+                <SelectItem value="conversation-scrolling">
+                  <div className="py-0.5">
+                    <p>Conversation scrolling</p>
+                    <p className="text-xs text-muted-foreground">
+                      Scroll through the active conversation
+                    </p>
+                  </div>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          title="Bottom buttons"
+          description="Show one wide button or expose both buttons separately"
+          control={
+            <Select
+              value={configuration.bottomButtonMode}
+              onValueChange={(value) => {
+                if (isCodexMicroBottomButtonMode(value)) setBottomButtonMode?.(value);
+              }}
+            >
+              <SelectTrigger aria-label="Bottom button mode" className="w-full sm:w-56">
+                <SelectValue>{bottomButtonModeLabel(configuration.bottomButtonMode)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="wide-voice">Wide button</SelectItem>
+                <SelectItem value="split-buttons">Separate buttons</SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <div className="grid gap-4 px-3 pt-3 sm:px-4 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] lg:items-stretch">
+          <Card className="flex h-full flex-col gap-3 p-3 sm:p-4">
             <CodexMicroBoard
               pressedControls={pressedSet}
               ledStates={ledStates}
+              underglowState={underglowState}
               ledPresets={ledPresets}
               brightness={displayedBrightness}
               ledsAutoDimmed={ledsAutoDimmed}
               ledControlsEnabled={ledControlsEnabled}
-              commandKeycaps={commandKeycaps}
-              bottomButtonMode={bottomButtonMode}
+              configuration={configuration}
               onApplyPreset={onApplyPreset}
               onEditCommandKey={setEditingCommandKey}
-              onEditAnalogStick={() => setAnalogDialogOpen(true)}
+              onEditAnalogStick={() => setEditingControlGroup("joystick")}
+              className="max-w-[22rem] lg:mx-0"
             />
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Application actions are paused while configuring Codex Micro. Physical input and
+              pressed-state previews remain active.
+            </p>
             <div
               role="status"
               aria-live="polite"
-              className="mx-auto mt-5 grid max-w-[31rem] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/60 bg-muted/20 px-4 py-3"
+              className="mt-auto grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5"
             >
               <div className="min-w-0">
                 <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
@@ -1226,106 +1879,183 @@ export function CodexMicroSettings({
                 {formatActionTime(lastActionAt)}
               </time>
             </div>
-          </div>
-        </Card>
-      </section>
+          </Card>
 
-      <section className="space-y-4">
-        <div className="flex items-end justify-between gap-4 px-1">
-          <div>
-            <h2 className="text-xl font-medium tracking-[-0.03em]">LED test</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Recognizable test colors, not factory calibration.
-            </p>
-          </div>
+          <Card className="flex h-full min-w-0 flex-col overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-3 py-3 sm:px-4">
+              <div className="min-w-0">
+                <h3 className="text-sm font-medium">Status colors</h3>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  Change hue only. State priority, effects, timing, brightness, and wake behavior
+                  remain factory-defined.
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={resetAgentLightColors}
+                className="shrink-0 text-muted-foreground"
+              >
+                Reset colors
+              </Button>
+            </div>
+            <div className="divide-y divide-border/50 border-t border-border/60">
+              {CODEX_MICRO_AGENT_LIGHT_CATALOG.filter(
+                (definition) => definition.id !== "custom-action",
+              ).map((definition) => {
+                const color = configuration.colorByAgentLightState[definition.id];
+                const isDefault = color === CODEX_MICRO_DEFAULT_AGENT_LIGHT_COLORS[definition.id];
+                return (
+                  <div
+                    key={definition.id}
+                    className="grid gap-2 px-3 py-2.5 sm:grid-cols-[minmax(7rem,.65fr)_minmax(0,1.35fr)] sm:items-center sm:px-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex min-h-5 items-center gap-1">
+                        <h4 className="text-xs font-medium text-foreground">{definition.label}</h4>
+                        {isDefault ? null : (
+                          <SettingResetButton
+                            label={`${definition.label} status color`}
+                            onClick={() => resetAgentLightColor?.(definition.id)}
+                          />
+                        )}
+                      </div>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {definition.description}
+                      </p>
+                    </div>
+                    <StatusColorPicker
+                      state={definition.id}
+                      label={definition.label}
+                      color={color}
+                      onChange={setAgentLightColor}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection
+        title="LED test"
+        headerAction={
           <Badge variant={ledControlsEnabled ? "success" : "outline"}>
             {ledControlsEnabled ? "Writes enabled" : "Connect to enable"}
           </Badge>
-        </div>
-        <Card className="overflow-hidden p-5 sm:p-6">
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {ledPresets.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={preset.id === selectedPreset?.id}
-                  onClick={() => setSelectedPresetId(preset.id)}
-                  className={cn(
-                    "flex min-w-0 items-center gap-3 rounded-xl border border-border/70 p-3 text-left outline-none transition hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring",
-                    preset.id === selectedPreset?.id && "border-info bg-info/8 ring-1 ring-info/30",
-                  )}
-                >
-                  <span
-                    className="size-7 shrink-0 rounded-full border border-white/15"
-                    style={{
-                      backgroundColor: preset.color,
-                      boxShadow: preset.brightness === 0 ? "none" : `0 0 12px ${preset.color}80`,
-                    }}
-                  />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{preset.label}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {preset.description}
-                    </span>
-                  </span>
-                </button>
-              ))}
+        }
+      >
+        <Card className="overflow-hidden p-3 sm:p-4">
+          <p className="mb-3 text-xs text-muted-foreground">
+            Temporary hardware preview. Operational status lighting returns after leaving Settings.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-medium text-muted-foreground">Color</span>
+              <CodexMicroLedTestColorPicker
+                value={ledTestColor}
+                customColor={customLedTestColor}
+                onChange={setLedTestColor}
+                onCustomColorChange={setCustomLedTestColor}
+                disabled={!ledControlsEnabled}
+              />
             </div>
-            <div className="space-y-4 border-t border-border/60 pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+            <label className="min-w-0 space-y-1.5">
+              <span className="block text-[11px] font-medium text-muted-foreground">Target</span>
+              <Select
+                disabled={!ledControlsEnabled}
+                value={ledTarget}
+                onValueChange={(value) => onLedTargetChange?.(value as CodexMicroLedTarget)}
+              >
+                <SelectTrigger aria-label="LED test target" disabled={!ledControlsEnabled}>
+                  <SelectValue>{codexMicroLedTargetLabel(ledTarget)}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="agent-keys">Agent keys</SelectItem>
+                  <SelectItem value="underglow">Underglow</SelectItem>
+                </SelectPopup>
+              </Select>
+            </label>
+            <label className="min-w-0 space-y-1.5">
+              <span className="block text-[11px] font-medium text-muted-foreground">Effect</span>
               <Select
                 disabled={!ledControlsEnabled}
                 value={ledEffect}
                 onValueChange={(value) => onLedEffectChange?.(value as CodexMicroLedEffect)}
               >
                 <SelectTrigger aria-label="LED effect" disabled={!ledControlsEnabled}>
-                  <SelectValue />
+                  <SelectValue>{codexMicroLedEffectLabel(ledEffect)}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
+                  <SelectItem value="off">
+                    <PowerIcon />
+                    Off
+                  </SelectItem>
                   <SelectItem value="solid">
                     <LightbulbIcon />
                     Solid
+                  </SelectItem>
+                  <SelectItem value="snake">
+                    <ActivityIcon />
+                    Snake
+                  </SelectItem>
+                  <SelectItem value="rainbow">
+                    <PartyPopperIcon />
+                    Rainbow
                   </SelectItem>
                   <SelectItem value="breath">
                     <ActivityIcon />
                     Breathe
                   </SelectItem>
+                  <SelectItem value="gradient">
+                    <WandSparklesIcon />
+                    Gradient
+                  </SelectItem>
+                  <SelectItem value="shallow-breath">
+                    <ActivityIcon />
+                    Shallow breath
+                  </SelectItem>
                 </SelectPopup>
               </Select>
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  size="sm"
-                  className="col-span-2"
-                  disabled={!ledControlsEnabled || !selectedPreset}
-                  onClick={() => {
-                    if (selectedPreset) onApplyPresetToAll?.(selectedPreset);
-                  }}
-                >
-                  Apply to all
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!ledControlsEnabled}
-                  onClick={onApplyBoardPreview}
-                >
-                  <RotateCwIcon />
-                  Preview
-                </Button>
-                <Button
-                  size="sm"
-                  variant="destructive-outline"
-                  disabled={!ledControlsEnabled}
-                  onClick={onAllOff}
-                >
-                  <PowerIcon />
-                  All off
-                </Button>
-              </div>
-            </div>
+            </label>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border/60 pt-4 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <Button
+              size="sm"
+              className="col-span-2 sm:col-span-1"
+              disabled={!ledControlsEnabled}
+              onClick={() => {
+                onApplyLedTest?.({
+                  target: ledTarget,
+                  color: ledTestColor,
+                  effect: ledEffect,
+                });
+              }}
+            >
+              {ledTarget === "underglow" ? "Apply to underglow" : "Apply to all Agent keys"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!ledControlsEnabled || ledTarget === "underglow"}
+              onClick={() => onApplyBoardPreview?.(ledEffect)}
+            >
+              <RotateCwIcon />
+              Preview
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive-outline"
+              disabled={!ledControlsEnabled}
+              onClick={onAllOff}
+            >
+              <PowerIcon />
+              All off
+            </Button>
           </div>
         </Card>
-      </section>
+      </SettingsSection>
 
       <Collapsible open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen}>
         <Card className="overflow-hidden">
@@ -1368,24 +2098,31 @@ export function CodexMicroSettings({
         </Card>
       </Collapsible>
 
-      <KeycapDialog
+      <CodexMicroCommandKeyDialog
         key={editingCommandKey}
         commandKey={editingCommandKey}
-        keycapId={editingCommandKey ? commandKeycaps[editingCommandKey] : "yeet"}
+        keycapId={configuration.keycapByCommand[editingCommandKeyId]}
+        actionId={configuration.actionByControl[editingCommandKeyId]}
         onClose={() => setEditingCommandKey(undefined)}
-        onSave={(keycapId) => {
+        onSave={(keycapId, actionId) => {
           if (editingCommandKey) {
-            setCommandKeycaps((current) => ({ ...current, [editingCommandKey]: keycapId }));
+            setCommandAssignment?.(editingCommandKey, keycapId, actionId);
           }
           setEditingCommandKey(undefined);
         }}
       />
-      <AnalogStickDialog
-        open={analogDialogOpen}
-        mappings={directionMappings}
-        onMappingsChange={setDirectionMappings}
-        onClose={() => setAnalogDialogOpen(false)}
-      />
+      {EDITABLE_CONTROL_GROUPS.map((group) => (
+        <ControlAssignmentDialog
+          key={group.id}
+          open={editingControlGroup === group.id}
+          title={group.title}
+          description={group.description}
+          controls={group.controls}
+          configuration={configuration}
+          onSetControlAction={setControlAction}
+          onClose={() => setEditingControlGroup(undefined)}
+        />
+      ))}
     </SettingsPageContainer>
   );
 }

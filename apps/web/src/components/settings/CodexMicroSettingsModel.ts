@@ -1,42 +1,50 @@
-export const CODEX_MICRO_AGENT_KEYS = [
-  "agent-1",
-  "agent-2",
-  "agent-3",
-  "agent-4",
-  "agent-5",
-  "agent-6",
-] as const;
+import {
+  CODEX_MICRO_AGENT_LIGHT_CATALOG,
+  CODEX_MICRO_DEFAULT_AGENT_LIGHT_COLORS,
+  type CodexMicroAgentLightColorMap,
+  type CodexMicroConfigurableAgentLightState,
+} from "../../codex-micro/agentLightCatalog";
+import type {
+  CodexMicroActionId,
+  CodexMicroAgentKeyId,
+  CodexMicroAgentKeyMode,
+  CodexMicroBottomButtonMode,
+  CodexMicroCommandKeyId,
+  CodexMicroConfiguration,
+  CodexMicroControlId,
+  CodexMicroKeycapId,
+  CodexMicroKnobMode,
+} from "../../codex-micro/configuration";
 
-export const CODEX_MICRO_COMMAND_KEYS = [
-  "command-1",
-  "command-2",
-  "command-3",
-  "command-4",
-  "command-5",
-  "command-6",
-  "command-7",
-] as const;
-
-export const CODEX_MICRO_DIRECTION_CONTROLS = [
-  "joystick-up",
-  "joystick-right",
-  "joystick-down",
-  "joystick-left",
-] as const;
-
-export const CODEX_MICRO_DIAL_CONTROLS = [
-  "dial-press",
-  "dial-clockwise",
-  "dial-counterclockwise",
-] as const;
-
-export type CodexMicroAgentKeyId = (typeof CODEX_MICRO_AGENT_KEYS)[number];
-export type CodexMicroCommandKeyId = (typeof CODEX_MICRO_COMMAND_KEYS)[number];
-export type CodexMicroControlId =
-  | CodexMicroAgentKeyId
-  | CodexMicroCommandKeyId
-  | (typeof CODEX_MICRO_DIRECTION_CONTROLS)[number]
-  | (typeof CODEX_MICRO_DIAL_CONTROLS)[number];
+export {
+  CODEX_MICRO_AGENT_KEYS,
+  CODEX_MICRO_COMMAND_KEYS,
+  CODEX_MICRO_CONTROLS,
+  CODEX_MICRO_DIAL_CONTROLS,
+  CODEX_MICRO_DIRECTION_CONTROLS,
+} from "../../codex-micro/configuration";
+export type {
+  CodexMicroActionDefinition,
+  CodexMicroActionId,
+  CodexMicroAgentKeyId,
+  CodexMicroAgentKeyMode,
+  CodexMicroBottomButtonMode,
+  CodexMicroCommandKeyId,
+  CodexMicroConfiguration,
+  CodexMicroConfigurationV2,
+  CodexMicroConfigurationV3,
+  CodexMicroControlId,
+  CodexMicroDialControlId,
+  CodexMicroDirection,
+  CodexMicroDirectionControlId,
+  CodexMicroKeycap,
+  CodexMicroKeycapId,
+  CodexMicroKnobMode,
+} from "../../codex-micro/configuration";
+export type {
+  CodexMicroAgentLightColorMap,
+  CodexMicroConfigurableAgentLightState,
+} from "../../codex-micro/agentLightCatalog";
 
 export type CodexMicroConnectionState =
   | "unsupported"
@@ -46,14 +54,18 @@ export type CodexMicroConnectionState =
   | "error";
 
 export type CodexMicroProtocolState = "idle" | "checking" | "ready" | "incompatible";
-export type CodexMicroLedEffect = "solid" | "breath";
+export type CodexMicroLedEffect =
+  | "off"
+  | "solid"
+  | "snake"
+  | "rainbow"
+  | "breath"
+  | "gradient"
+  | "shallow-breath";
+export type CodexMicroLedTarget = "agent-keys" | "underglow";
 export type CodexMicroDiagnosticKind = "info" | "input" | "output" | "warning" | "error";
 export type CodexMicroInputMonitoringState = "not-verified" | "ready" | "needs-attention";
 export type CodexMicroAutoDimMinutes = 0 | 1 | 3 | 5 | 10;
-export type CodexMicroDialMode = "composer-navigation" | "reasoning-only";
-export type CodexMicroBottomButtonMode = "wide-voice" | "split-buttons";
-export type CodexMicroAgentSource = "priority-chats" | "recent-chats";
-export type CodexMicroDirection = "up" | "right" | "down" | "left";
 
 export interface CodexMicroLedPreset {
   readonly id: string;
@@ -67,6 +79,18 @@ export interface CodexMicroLedState {
   readonly keyId: CodexMicroAgentKeyId;
   readonly color: string;
   readonly brightness: number;
+  readonly effect: CodexMicroLedEffect;
+}
+
+export interface CodexMicroZoneState {
+  readonly color: string;
+  readonly brightness: number;
+  readonly effect: CodexMicroLedEffect;
+}
+
+export interface CodexMicroLedTestSelection {
+  readonly target: CodexMicroLedTarget;
+  readonly color: string;
   readonly effect: CodexMicroLedEffect;
 }
 
@@ -106,10 +130,32 @@ export interface CodexMicroSettingsProps {
   readonly lastAction?: string;
   readonly lastActionAt?: string | number | Date;
   readonly ledEffect?: CodexMicroLedEffect;
+  readonly ledTarget?: CodexMicroLedTarget;
   readonly ledStates?: ReadonlyArray<CodexMicroLedState>;
+  readonly underglowState?: CodexMicroZoneState;
   readonly ledsAutoDimmed?: boolean;
   readonly ledPresets?: ReadonlyArray<CodexMicroLedPreset>;
   readonly diagnostics?: ReadonlyArray<CodexMicroDiagnosticEntry>;
+  readonly configuration?: CodexMicroConfiguration;
+  readonly setControlAction?: (
+    controlId: CodexMicroControlId,
+    actionId: CodexMicroActionId,
+  ) => void;
+  readonly setCommandAssignment?: (
+    commandId: CodexMicroCommandKeyId,
+    keycapId: CodexMicroKeycapId,
+    actionId: CodexMicroActionId,
+  ) => void;
+  readonly setAgentKeyMode?: (mode: CodexMicroAgentKeyMode) => void;
+  readonly setKnobMode?: (mode: CodexMicroKnobMode) => void;
+  readonly setBottomButtonMode?: (mode: CodexMicroBottomButtonMode) => void;
+  readonly setAgentLightColor?: (
+    state: CodexMicroConfigurableAgentLightState,
+    color: string,
+  ) => void;
+  readonly resetAgentLightColor?: (state: CodexMicroConfigurableAgentLightState) => void;
+  readonly resetAgentLightColors?: () => void;
+  readonly resetConfiguration?: () => void;
   readonly onConnect?: () => void;
   readonly onChooseAnotherDevice?: () => void;
   readonly onDisconnect?: () => void;
@@ -117,54 +163,70 @@ export interface CodexMicroSettingsProps {
   readonly onBrightnessChange?: (brightness: number) => void;
   readonly onAutoDimChange?: (minutes: CodexMicroAutoDimMinutes) => void;
   readonly onLedEffectChange?: (effect: CodexMicroLedEffect) => void;
+  readonly onLedTargetChange?: (target: CodexMicroLedTarget) => void;
   readonly onApplyPreset?: (preset: CodexMicroLedPreset, keyId: CodexMicroAgentKeyId) => void;
-  readonly onApplyPresetToAll?: (preset: CodexMicroLedPreset) => void;
-  readonly onApplyBoardPreview?: () => void;
+  readonly onApplyLedTest?: (selection: CodexMicroLedTestSelection) => void;
+  readonly onApplyBoardPreview?: (effect: CodexMicroLedEffect) => void;
   readonly onAllOff?: () => void;
   readonly onClearDiagnostics?: () => void;
 }
 
-export const CODEX_MICRO_LED_PRESETS: ReadonlyArray<CodexMicroLedPreset> = [
-  {
-    id: "idle",
-    label: "Idle",
-    description: "Available",
-    color: "#ffffff",
-    brightness: 100,
-  },
-  {
-    id: "thinking",
-    label: "Thinking",
-    description: "Working",
-    color: "#3b82f6",
-    brightness: 100,
-  },
-  {
-    id: "complete",
-    label: "Complete",
-    description: "Finished",
-    color: "#22c55e",
-    brightness: 100,
-  },
-  {
-    id: "input",
-    label: "Needs input",
-    description: "Waiting",
-    color: "#f59e0b",
-    brightness: 100,
-  },
-  {
-    id: "error",
-    label: "Error",
-    description: "Attention",
-    color: "#ef4444",
-    brightness: 100,
-  },
-  {
-    id: "off",
-    label: "Unassigned",
-    description: "LED off",
-    color: "#000000",
-    brightness: 0,
-  },
-];
+const CODEX_MICRO_LED_EFFECT_LABELS = {
+  off: "Off",
+  solid: "Solid",
+  snake: "Snake",
+  rainbow: "Rainbow",
+  breath: "Breathe",
+  gradient: "Gradient",
+  "shallow-breath": "Shallow breath",
+} as const satisfies Readonly<Record<CodexMicroLedEffect, string>>;
+
+const CODEX_MICRO_LED_TARGET_LABELS = {
+  "agent-keys": "Agent keys",
+  underglow: "Underglow",
+} as const satisfies Readonly<Record<CodexMicroLedTarget, string>>;
+
+const CODEX_MICRO_AUTO_DIM_LABELS = {
+  0: "Off",
+  1: "1 minute",
+  3: "3 minutes",
+  5: "5 minutes",
+  10: "10 minutes",
+} as const satisfies Readonly<Record<CodexMicroAutoDimMinutes, string>>;
+
+export function codexMicroLedEffectLabel(effect: CodexMicroLedEffect): string {
+  return CODEX_MICRO_LED_EFFECT_LABELS[effect];
+}
+
+export function codexMicroLedTargetLabel(target: CodexMicroLedTarget): string {
+  return CODEX_MICRO_LED_TARGET_LABELS[target];
+}
+
+export function codexMicroAutoDimLabel(minutes: CodexMicroAutoDimMinutes): string {
+  return CODEX_MICRO_AUTO_DIM_LABELS[minutes];
+}
+
+export function resolveCodexMicroLedPresets(
+  colors: CodexMicroAgentLightColorMap,
+): ReadonlyArray<CodexMicroLedPreset> {
+  return [
+    ...CODEX_MICRO_AGENT_LIGHT_CATALOG.map((definition) => ({
+      id: definition.id,
+      label: definition.label,
+      description: definition.description,
+      color: colors[definition.id],
+      brightness: definition.brightness,
+    })),
+    {
+      id: "off",
+      label: "Unassigned",
+      description: "LED off",
+      color: "#000000",
+      brightness: 0,
+    },
+  ];
+}
+
+export const CODEX_MICRO_LED_PRESETS = resolveCodexMicroLedPresets(
+  CODEX_MICRO_DEFAULT_AGENT_LIGHT_COLORS,
+);

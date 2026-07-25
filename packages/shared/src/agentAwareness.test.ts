@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { ProviderInstanceId } from "@t3tools/contracts";
 
-import { projectThreadAwareness } from "./agentAwareness.ts";
+import { projectThreadAwareness, resolveThreadAwarenessPhase } from "./agentAwareness.ts";
 
 const NOW = "2026-05-22T12:00:00.000Z";
 
@@ -176,5 +176,50 @@ describe("projectThreadAwareness", () => {
       headline: "Agent failed",
       detail: "Provider process exited.",
     });
+  });
+
+  it("prioritizes pending questions over running and completed states", () => {
+    expect(
+      resolveThreadAwarenessPhase(
+        thread({
+          hasPendingUserInput: true,
+          session: {
+            threadId: "thread-1" as ThreadId,
+            status: "running",
+            providerName: "Codex",
+            runtimeMode: "full-access",
+            activeTurnId: "turn-1" as TurnId,
+            lastError: null,
+            updatedAt: NOW,
+          },
+          latestTurn: {
+            turnId: "turn-1" as TurnId,
+            state: "completed",
+            requestedAt: NOW,
+            startedAt: NOW,
+            completedAt: NOW,
+            assistantMessageId: null,
+          },
+        }),
+      ),
+    ).toBe("waiting_for_input");
+  });
+
+  it("recognizes idle sessions as completed", () => {
+    expect(
+      resolveThreadAwarenessPhase(
+        thread({
+          session: {
+            threadId: "thread-1" as ThreadId,
+            status: "idle",
+            providerName: "Codex",
+            runtimeMode: "full-access",
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: NOW,
+          },
+        }),
+      ),
+    ).toBe("completed");
   });
 });

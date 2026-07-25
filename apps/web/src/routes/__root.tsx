@@ -5,10 +5,11 @@ import {
   Outlet,
   createRootRoute,
   type ErrorComponentProps,
+  useCanGoBack,
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "../branding";
 import { resolveServerBackedAppDisplayName } from "../branding.logic";
@@ -36,6 +37,9 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { configureClientTracing } from "../observability/clientTracing";
+import { CodexMicroProvider } from "../codex-micro/CodexMicroProvider";
+import { subscribeCodexMicroAction } from "../codex-micro/actionBus";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { shellEnvironment } from "../state/shell";
@@ -52,6 +56,45 @@ import {
   createKeybindingsUpdateToastController,
   type KeybindingsUpdateToastController,
 } from "../components/KeybindingsUpdateToast.logic";
+
+function CodexMicroGlobalActions(): ReactNode {
+  const canGoBack = useCanGoBack();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
+
+  useEffect(
+    () =>
+      subscribeCodexMicroAction((actionId) => {
+        if (isCommandPaletteOpen()) return false;
+        switch (actionId) {
+          case "open-command-palette":
+            openCommandPalette();
+            return true;
+          case "open-settings":
+            if (/^\/settings(?:\/|$)/.test(pathname)) return false;
+            void navigate({ to: "/settings" });
+            return true;
+          case "navigate-back":
+            if (!canGoBack) return false;
+            window.history.back();
+            return true;
+          case "navigate-forward": {
+            const navigation = (
+              window as Window & { navigation?: { readonly canGoForward?: boolean } }
+            ).navigation;
+            if (navigation?.canGoForward === false) return false;
+            window.history.forward();
+            return true;
+          }
+          default:
+            return false;
+        }
+      }),
+    [canGoBack, navigate, pathname],
+  );
+
+  return null;
+}
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -116,11 +159,14 @@ function RootRouteView() {
   }
 
   const appShell = (
-    <CommandPalette>
-      <AppSidebarLayout>
-        <Outlet />
-      </AppSidebarLayout>
-    </CommandPalette>
+    <CodexMicroProvider>
+      <CodexMicroGlobalActions />
+      <CommandPalette>
+        <AppSidebarLayout>
+          <Outlet />
+        </AppSidebarLayout>
+      </CommandPalette>
+    </CodexMicroProvider>
   );
 
   return (

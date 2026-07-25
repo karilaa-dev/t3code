@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
+import { subscribeCodexMicroAction } from "../codex-micro/actionBus";
 import { isElectron } from "../env";
 import { getLocalStorageItem } from "../hooks/useLocalStorage";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
@@ -49,6 +50,16 @@ function SidebarControl() {
   const isSidebarVisible = useSidebarVisibility();
   const stageBackdropVariant = useSidebarStageBackdropVariant();
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle");
+
+  useEffect(
+    () =>
+      subscribeCodexMicroAction((actionId) => {
+        if (actionId !== "toggle-sidebar") return false;
+        toggleSidebar();
+        return true;
+      }),
+    [toggleSidebar],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

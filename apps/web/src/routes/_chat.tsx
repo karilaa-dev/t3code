@@ -1,14 +1,16 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 
-import { isCommandPaletteOpen } from "../commandPaletteBus";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { subscribeCodexMicroAction } from "../codex-micro/actionBus";
+import type { CodexMicroActionId } from "../codex-micro/configuration";
 import { useClientSettings } from "../hooks/useSettings";
-import { openCommandPalette } from "../commandPaletteBus";
 import { useProjects } from "../state/entities";
-import { dispatchPreviewAction } from "../components/preview/previewActionBus";
+import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import {
+  resolveThreadActionProjectRef,
   startNewLocalThreadFromContext,
   startNewThreadFromContext,
 } from "../lib/chatThreadActions";
@@ -22,7 +24,47 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
-function ChatRouteGlobalShortcuts() {
+function previewActionForCodexMicro(actionId: CodexMicroActionId): PreviewAction | null {
+  switch (actionId) {
+    case "toggle-preview":
+      return "toggle-panel";
+    case "refresh-preview":
+      return "refresh";
+    case "focus-preview-url":
+      return "focus-url";
+    case "preview-zoom-in":
+      return "zoom-in";
+    case "preview-zoom-out":
+      return "zoom-out";
+    case "reset-preview-zoom":
+      return "reset-zoom";
+    default:
+      return null;
+  }
+}
+
+function previewActionForShortcut(
+  command: ReturnType<typeof resolveShortcutCommand>,
+): PreviewAction | null {
+  switch (command) {
+    case "preview.toggle":
+      return "toggle-panel";
+    case "preview.refresh":
+      return "refresh";
+    case "preview.focusUrl":
+      return "focus-url";
+    case "preview.zoomIn":
+      return "zoom-in";
+    case "preview.zoomOut":
+      return "zoom-out";
+    case "preview.resetZoom":
+      return "reset-zoom";
+    default:
+      return null;
+  }
+}
+
+function ChatRouteGlobalShortcuts(): ReactNode {
   const clearSelection = useThreadSelectionStore((state) => state.clearSelection);
   const selectedThreadKeysSize = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread, routeThreadRef } =
@@ -43,6 +85,66 @@ function ChatRouteGlobalShortcuts() {
       ? selectActiveRightPanel(state.byThreadKey, routeThreadRef) === "preview"
       : false,
   );
+  const threadActionContext = useMemo(
+    () => ({
+      activeDraftThread,
+      activeThread: activeThread ?? undefined,
+      defaultProjectRef,
+      handleNewThread,
+    }),
+    [activeDraftThread, activeThread, defaultProjectRef, handleNewThread],
+  );
+  const canStartThread = resolveThreadActionProjectRef(threadActionContext) !== null;
+  const startLocalThread = useCallback(() => {
+    if (isCommandPaletteOpen() || !canStartThread) return false;
+    void startNewLocalThreadFromContext(threadActionContext);
+    return true;
+  }, [canStartThread, threadActionContext]);
+  const startThread = useCallback(() => {
+    if (isCommandPaletteOpen() || !canStartThread) return false;
+    // Sidebar v2 routes creation through the command palette whenever there is
+    // a real choice to make; v1 and single-project setups create immediately.
+    if (sidebarV2Enabled && projectCount > 1) {
+      openCommandPalette({ open: "new-thread-in" });
+      return true;
+    }
+    void startNewThreadFromContext(threadActionContext);
+    return true;
+  }, [canStartThread, projectCount, sidebarV2Enabled, threadActionContext]);
+  const runPreviewAction = useCallback(
+    (action: PreviewAction): boolean => {
+      if (isCommandPaletteOpen() || !routeThreadRef) return false;
+      if (action === "toggle-panel") {
+        if (!isPreviewSupportedInRuntime()) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "info",
+              title: "Preview is desktop-only",
+              description: "Open T3 Code in the desktop app to use the in-app preview.",
+            }),
+          );
+          return false;
+        }
+      } else if (!previewOpen) {
+        return false;
+      }
+      dispatchPreviewAction(action);
+      return true;
+    },
+    [previewOpen, routeThreadRef],
+  );
+
+  useEffect(
+    () =>
+      subscribeCodexMicroAction((actionId) => {
+        if (actionId === "start-new-thread") return startThread();
+        if (actionId === "start-new-local-thread") return startLocalThread();
+        const previewAction = previewActionForCodexMicro(actionId);
+        return previewAction ? runPreviewAction(previewAction) : false;
+      }),
+    [runPreviewAction, startLocalThread, startThread],
+  );
+
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -68,75 +170,22 @@ function ChatRouteGlobalShortcuts() {
       if (command === "chat.newLocal") {
         event.preventDefault();
         event.stopPropagation();
-        void startNewLocalThreadFromContext({
-          activeDraftThread,
-          activeThread: activeThread ?? undefined,
-          defaultProjectRef,
-          handleNewThread,
-        });
+        startLocalThread();
         return;
       }
 
       if (command === "chat.new") {
         event.preventDefault();
         event.stopPropagation();
-        // Sidebar v2 routes creation through the command palette whenever
-        // there is a real choice to make; v1 (and single-project setups)
-        // keep the immediate contextual create.
-        if (sidebarV2Enabled && projectCount > 1) {
-          openCommandPalette({ open: "new-thread-in" });
-          return;
-        }
-        void startNewThreadFromContext({
-          activeDraftThread,
-          activeThread: activeThread ?? undefined,
-          defaultProjectRef,
-          handleNewThread,
-        });
+        startThread();
         return;
       }
 
-      if (command === "preview.toggle") {
+      const previewAction = previewActionForShortcut(command);
+      if (previewAction) {
         event.preventDefault();
         event.stopPropagation();
-        if (!routeThreadRef) return;
-        if (!isPreviewSupportedInRuntime()) {
-          toastManager.add(
-            stackedThreadToast({
-              type: "info",
-              title: "Preview is desktop-only",
-              description: "Open T3 Code in the desktop app to use the in-app preview.",
-            }),
-          );
-          return;
-        }
-        dispatchPreviewAction("toggle-panel");
-        return;
-      }
-
-      // The remaining preview commands only fire when the panel is the
-      // currently-focused tenant. The `when: previewFocus` rule already
-      // gates this, but defend against the keybinding being misconfigured.
-      if (
-        command === "preview.refresh" ||
-        command === "preview.focusUrl" ||
-        command === "preview.zoomIn" ||
-        command === "preview.zoomOut" ||
-        command === "preview.resetZoom"
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        const action =
-          command === "preview.refresh"
-            ? "refresh"
-            : command === "preview.focusUrl"
-              ? "focus-url"
-              : command === "preview.zoomIn"
-                ? "zoom-in"
-                : command === "preview.zoomOut"
-                  ? "zoom-out"
-                  : "reset-zoom";
-        dispatchPreviewAction(action);
+        runPreviewAction(previewAction);
       }
     };
 
@@ -145,24 +194,20 @@ function ChatRouteGlobalShortcuts() {
       window.removeEventListener("keydown", onWindowKeyDown);
     };
   }, [
-    activeDraftThread,
-    activeThread,
     clearSelection,
-    handleNewThread,
     keybindings,
-    defaultProjectRef,
     previewOpen,
-    projectCount,
-    routeThreadRef,
+    runPreviewAction,
     selectedThreadKeysSize,
-    sidebarV2Enabled,
+    startLocalThread,
+    startThread,
     terminalOpen,
   ]);
 
   return null;
 }
 
-function ChatRouteLayout() {
+function ChatRouteLayout(): ReactNode {
   return (
     <>
       <ChatRouteGlobalShortcuts />

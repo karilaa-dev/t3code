@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "@effect/vitest";
 
 import { CODEX_MICRO_FILTER, CODEX_MICRO_REPORT_ID, encodeJsonReports } from "./protocol";
 import type {
+  CodexMicroLightUpdate,
   HidCollectionInfoLike,
   HidConnectionListener,
   HidDeviceLike,
@@ -313,13 +314,29 @@ describe("CodexMicroClient", () => {
       "sleep:4",
       "write:61",
       "sleep:4",
-      "write:29",
+      "write:28",
     ]);
-    expect(events.at(-1)).toBe("write:18");
+    expect(events.at(-1)).toBe("write:17");
     await client.close();
   });
 
-  it("correlates version and status responses and dispatches controls", async () => {
+  it("sends bare JSON requests to physical hardware", async () => {
+    const device = new FakeDevice();
+    const hid = new FakeHid(device);
+    const client = await CodexMicroClient.open(device, hid);
+
+    await client.send({ method: "sys.version", id: 1 });
+
+    expect(decodeSentMessage(device.sendReport.mock.calls[0] as unknown[])).toEqual({
+      method: "sys.version",
+      id: 1,
+    });
+    const sentBytes = device.sendReport.mock.calls.flatMap(([, data]) => Array.from(toBytes(data)));
+    expect(sentBytes).not.toContain(0x0a);
+    await client.close();
+  });
+
+  it("probes status before version and dispatches controls", async () => {
     const device = new FakeDevice();
     const hid = new FakeHid(device);
     const controls = vi.fn();
@@ -329,19 +346,21 @@ describe("CodexMicroClient", () => {
     });
 
     const probe = client.probe();
-    await vi.waitFor(() => expect(device.sendReport).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(device.sendReport).toHaveBeenCalledTimes(1));
     expect(decodeSentMessage(device.sendReport.mock.calls[0] as unknown[])).toEqual({
-      method: "sys.version",
+      method: "device.status",
       id: 1,
     });
+
+    device.emit({ id: 1, result: { battery: 90 } });
+    device.emit({ m: "v.oai.hid", p: { k: "AG01", act: 1 } });
+    await vi.waitFor(() => expect(device.sendReport).toHaveBeenCalledTimes(2));
     expect(decodeSentMessage(device.sendReport.mock.calls[1] as unknown[])).toEqual({
-      method: "device.status",
+      method: "sys.version",
       id: 2,
     });
 
-    device.emit({ id: 2, result: { battery: 90 } });
-    device.emit({ m: "v.oai.hid", p: { k: "AG01", act: 1 } });
-    device.emit({ id: 1, result: { version: "1.0.0" } });
+    device.emit({ id: 2, result: { version: "1.0.0" } });
 
     await expect(probe).resolves.toEqual({
       version: { version: "1.0.0" },
@@ -405,20 +424,27 @@ describe("CodexMicroClient", () => {
     await client.close();
   });
 
-  it("sends thread status arrays and surfaces RPC errors", async () => {
+  it("sends all six mixed thread statuses with stable physical ids", async () => {
     const device = new FakeDevice();
     const hid = new FakeHid(device);
     const client = await CodexMicroClient.open(device, hid, { requestTimeoutMs: 100 });
+    const statuses = [
+      { id: 0 as const, c: 0x94a3b8, b: 0.2, e: 1 as const, s: 0, sk: 0, sa: 0 },
+      { id: 1 as const, c: 0x0ea5e9, b: 1, e: 4 as const, s: 0.4, sk: 0, sa: 0 },
+      { id: 2 as const, c: 0xf59e0b, b: 1, e: 1 as const, s: 0, sk: 0, sa: 0 },
+      { id: 3 as const, c: 0x6366f1, b: 1, e: 1 as const, s: 0, sk: 0, sa: 0 },
+      { id: 4 as const, c: 0xef4444, b: 1, e: 1 as const, s: 0, sk: 0, sa: 0 },
+      { id: 5 as const, c: 0x8b5cf6, b: 1, e: 1 as const, s: 0, sk: 0, sa: 0 },
+    ];
 
-    const result = client.setThreadStatus([
-      { id: 0, c: 0xef4444, b: 1, e: 4, s: 0.4, sk: 0, sa: 0 },
-    ]);
+    const result = client.setThreadStatus(statuses);
     const observedError = result.catch((error: unknown) => error);
-    await vi.waitFor(() => expect(device.sendReport).toHaveBeenCalledTimes(2));
-    expect(decodeSentCalls(device.sendReport.mock.calls as unknown[][])).toEqual({
-      method: "v.oai.thstatus",
-      id: 1,
-      params: [{ id: 0, c: 0xef4444, b: 1, e: 4, s: 0.4, sk: 0, sa: 0 }],
+    await vi.waitFor(() => {
+      expect(decodeSentCalls(device.sendReport.mock.calls as unknown[][])).toEqual({
+        method: "v.oai.thstatus",
+        id: 1,
+        params: statuses,
+      });
     });
     device.emit({ id: 1, error: { code: -32601, message: "Method not found" } });
 
@@ -426,6 +452,74 @@ describe("CodexMicroClient", () => {
       code: "rpc-error",
       message: "Method not found",
     });
+    await client.close();
+  });
+
+  it("sends every documented effect to all six Agent LEDs", async () => {
+    const device = new FakeDevice();
+    const hid = new FakeHid(device);
+    const client = await CodexMicroClient.open(device, hid, { requestTimeoutMs: 100 });
+
+    for (const effect of [0, 1, 2, 3, 4, 5, 6] as const) {
+      const requestId = effect + 1;
+      const callStart = device.sendReport.mock.calls.length;
+      const illuminated = effect !== 0;
+      const updates: readonly CodexMicroLightUpdate[] = Array.from({ length: 6 }, (_, id) => ({
+        id: id as CodexMicroLightUpdate["id"],
+        c: illuminated ? 0x12ab34 : 0,
+        b: illuminated ? 1 : 0,
+        e: effect,
+        s: effect < 2 ? 0 : 0.4,
+        sk: 0,
+        sa: 0,
+      }));
+
+      const result = client.setThreadStatus(updates);
+      await vi.waitFor(() => {
+        expect(
+          decodeSentCalls(device.sendReport.mock.calls.slice(callStart) as unknown[][]),
+        ).toEqual({
+          method: "v.oai.thstatus",
+          id: requestId,
+          params: updates,
+        });
+      });
+      device.emit({ id: requestId, result: { ok: 1 } });
+      await expect(result).resolves.toEqual({ ok: 1 });
+    }
+
+    await client.close();
+  });
+
+  it("sends long-form grouped key and ambient RGB configuration", async () => {
+    const device = new FakeDevice();
+    const hid = new FakeHid(device);
+    const client = await CodexMicroClient.open(device, hid, { requestTimeoutMs: 100 });
+    const config = {
+      keys: { e: 1 as const, b: 0.5, s: 0, m: 0 as const, c: 0xff6d00 },
+      ambient: { e: 2 as const, b: 1, s: 0.4, m: 0 as const, c: 0x304ffe },
+    };
+
+    const result = client.setRgbConfig(config);
+    await vi.waitFor(() => {
+      expect(decodeSentCalls(device.sendReport.mock.calls as unknown[][])).toEqual({
+        method: "v.oai.rgbcfg",
+        id: 1,
+        params: config,
+      });
+    });
+    device.emit({ id: 1, result: true });
+    await expect(result).resolves.toBe(true);
+
+    await expect(
+      client.setRgbConfig({
+        ...config,
+        ambient: { ...config.ambient, e: 7 as never },
+      }),
+    ).rejects.toBeInstanceOf(RangeError);
+    await expect(
+      client.setThreadStatus([{ id: 0, c: 0, b: 0, e: 6, s: 1.1 }]),
+    ).rejects.toBeInstanceOf(RangeError);
     await client.close();
   });
 

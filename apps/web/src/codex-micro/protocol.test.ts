@@ -44,6 +44,13 @@ describe("Codex Micro report codec", () => {
     expect(decodeReports(reports)).toBe(`${JSON.stringify(message)}\n`);
   });
 
+  it("encodes bare JSON for physical-device requests", () => {
+    const message = { method: "v.oai.rgbcfg", id: 3, params: { keys: {} } };
+    const reports = encodeJsonReports(message, { newlineTerminated: false });
+
+    expect(decodeReports(reports)).toBe(JSON.stringify(message));
+  });
+
   it("validates report ID, size, type, and declared length", () => {
     const valid = encodeJsonReports({ ok: true })[0] as Uint8Array;
     expect(decodeReportFragment(CODEX_MICRO_REPORT_ID, valid).ok).toBe(true);
